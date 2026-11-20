@@ -1,4 +1,10 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import {
   ArrowDownToLine,
   ArrowLeft,
@@ -21,14 +27,20 @@ import {
   FileText,
   Filter,
   History,
+  KeyRound,
   LayoutDashboard,
   LockKeyhole,
+  Mail,
   Menu,
   Paperclip,
+  Pencil,
   Plus,
+  Printer,
+  Search,
   Settings,
   ShieldCheck,
   UserRound,
+  Users,
   Wallet,
   LogOut,
   X,
@@ -42,10 +54,13 @@ type Page =
   | "mine"
   | "approvals"
   | "budgets"
+  | "fiscal-settings"
+  | "budget-report"
   | "history"
   | "reports"
   | "details"
-  | "settings";
+  | "settings"
+  | "users";
 
 type UserRole =
   | "พนักงาน"
@@ -66,6 +81,25 @@ type SessionUser = {
   role: UserRole;
   displayName: string;
   department: string;
+};
+
+type UserAccount = SessionUser & {
+  id: string;
+  email: string;
+  active: boolean;
+  lastActive?: string;
+};
+
+type UserForm = Pick<
+  UserAccount,
+  "username" | "displayName" | "email" | "department" | "role"
+>;
+
+type UserAuditEvent = {
+  id: string;
+  action: string;
+  actor: string;
+  occurredAt: string;
 };
 
 type RequestStatus =
@@ -93,8 +127,35 @@ type BudgetProject = {
   id: string;
   name: string;
   department: string;
+  fiscalYearId: string;
   categories: ProjectBudgetCategory[];
 };
+
+type FiscalYear = {
+  id: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  status: "เปิด" | "ปิดแล้ว";
+};
+
+type BudgetClosingDisposition = "คืนเข้าคลัง" | "ยกไปปีถัดไป" | "อื่น ๆ";
+
+type BudgetClosingRecord = {
+  fiscalYearId: string;
+  projectId: string;
+  projectName: string;
+  remainingAmount: number;
+  disposition: BudgetClosingDisposition;
+  note: string;
+  recordedBy: string;
+  recordedAt: string;
+};
+
+type BudgetClosingDraft = Pick<
+  BudgetClosingRecord,
+  "disposition" | "note" | "recordedBy" | "recordedAt"
+>;
 
 type RequestEvidence = {
   name: string;
@@ -107,6 +168,17 @@ type ApprovalLimits = {
   tier1Max: number;
   tier2Max: number;
   tier3Max: number;
+};
+
+type RoleRequestLimits = Record<UserRole, number>;
+
+type ApprovalHistoryEntry = {
+  stage: ApprovalRole;
+  reviewerRole: UserRole;
+  reviewerName: string;
+  decision: "อนุมัติ" | "ไม่อนุมัติ";
+  decidedAt: string;
+  note: string;
 };
 
 type BudgetRequest = {
@@ -128,8 +200,10 @@ type BudgetRequest = {
   reimbursementType?: RequestReimbursementType;
   projectId?: string;
   projectName?: string;
+  fiscalYearId?: string;
   budgetAllocations?: ProjectBudgetAllocation[];
   approvalPath?: ApprovalRole[];
+  approvalHistory?: ApprovalHistoryEntry[];
   attachments?: RequestEvidence[];
 };
 
@@ -155,7 +229,7 @@ const initialRequests: BudgetRequest[] = [
     title: "ค่าเดินทางเข้าพบลูกค้าและประชุมโครงการ",
     department: "ฝ่ายขาย",
     category: "การเดินทางและรับรองลูกค้า",
-    amount: 24500,
+    amount: 30000,
     date: "18 พ.ย. 2569",
     status: "รออนุมัติ",
     purpose:
@@ -169,7 +243,7 @@ const initialRequests: BudgetRequest[] = [
     title: "อบรมทักษะการเจรจาต่อรองสำหรับทีมขาย",
     department: "ฝ่ายขาย",
     category: "การฝึกอบรม",
-    amount: 57500,
+    amount: 40000,
     date: "16 พ.ย. 2569",
     status: "อนุมัติแล้ว",
     purpose: "พัฒนาทักษะการนำเสนอและการเจรจาต่อรองให้พนักงานที่ดูแลลูกค้า",
@@ -181,7 +255,7 @@ const initialRequests: BudgetRequest[] = [
     title: "ต่ออายุระบบจัดการงานและเอกสารออนไลน์",
     department: "ฝ่ายขาย",
     category: "ซอฟต์แวร์และระบบงาน",
-    amount: 82000,
+    amount: 40000,
     date: "14 พ.ย. 2569",
     status: "กำลังดำเนินการ",
     purpose:
@@ -194,7 +268,7 @@ const initialRequests: BudgetRequest[] = [
     title: "ผลิตสื่อเปิดตัวสินค้าและแคมเปญออนไลน์",
     department: "ฝ่ายขาย",
     category: "การตลาดและประชาสัมพันธ์",
-    amount: 36000,
+    amount: 30000,
     date: "12 พ.ย. 2569",
     status: "ไม่อนุมัติ",
     purpose:
@@ -207,7 +281,7 @@ const initialRequests: BudgetRequest[] = [
     title: "จัดซื้อโน้ตบุ๊กสำหรับพนักงานใหม่",
     department: "ฝ่ายบัญชีและการเงิน",
     category: "อุปกรณ์สำนักงาน",
-    amount: 64900,
+    amount: 35000,
     date: "10 พ.ย. 2569",
     status: "อนุมัติแล้ว",
     purpose: "จัดหาอุปกรณ์ทำงานให้พนักงานใหม่ที่เริ่มงานในไตรมาสถัดไป",
@@ -219,27 +293,470 @@ const initialRequests: BudgetRequest[] = [
     title: "พัฒนาระบบ CRM เชื่อมต่อฐานข้อมูลลูกค้า",
     department: "ฝ่ายขาย",
     category: "ซอฟต์แวร์และระบบงาน",
-    amount: 125000,
+    amount: 30000,
     date: "08 พ.ย. 2569",
     status: "รออนุมัติ",
     purpose:
       "เชื่อมข้อมูลการขายและประวัติลูกค้า เพื่อให้ทีมขายติดตามโอกาสทางธุรกิจได้สะดวกขึ้น",
     requesterRole: "หัวหน้าแผนก",
     requesterUsername: "หัวหน้าแผนก",
-    approvalStage: "ผู้บริหาร",
+    approvalStage: "หัวหน้าแผนก",
   },
   {
     id: "2569-018",
     title: "โครงการพัฒนาช่องทางขายสินค้าออนไลน์",
     department: "ฝ่ายบริหารทั่วไป",
     category: "โครงการพัฒนาธุรกิจ",
-    amount: 180000,
+    amount: 20000,
     date: "05 พ.ย. 2569",
     status: "รออนุมัติ",
     purpose: "ขยายช่องทางจำหน่ายและเพิ่มโอกาสเข้าถึงลูกค้าผ่านแพลตฟอร์มออนไลน์",
     requesterRole: "ผู้บริหาร",
     requesterUsername: "ผู้บริหาร",
+    approvalStage: "หัวหน้าแผนก",
+  },
+  {
+    id: "2569-017",
+    title: "จัดอบรมทักษะการบริหารทีมขาย",
+    department: "ฝ่ายขาย",
+    category: "การฝึกอบรม",
+    projectName: "โครงการขยายฐานลูกค้าองค์กร",
+    projectId: "sales-growth",
+    amount: 20000,
+    date: "04 พ.ย. 2569",
+    status: "อนุมัติแล้ว",
+    purpose: "พัฒนาทักษะการวางแผนและการดูแลผลการขายของทีม",
+    requesterRole: "หัวหน้าแผนก",
+    requesterUsername: "หัวหน้าแผนก",
+  },
+  {
+    id: "2569-016",
+    title: "จัดซื้อเครื่องมือวิเคราะห์งบประมาณ",
+    department: "ฝ่ายบัญชีและการเงิน",
+    category: "ซอฟต์แวร์และระบบงาน",
+    projectName: "โครงการพัฒนาระบบบัญชี",
+    projectId: "finance-systems",
+    amount: 15000,
+    date: "03 พ.ย. 2569",
+    status: "รออนุมัติ",
+    purpose: "รองรับการจัดทำรายงานงบประมาณและติดตามการใช้จ่าย",
+    requesterRole: "ฝ่ายการเงิน",
+    requesterUsername: "ฝ่ายการเงิน",
+    approvalStage: "หัวหน้าแผนก",
+  },
+  {
+    id: "2569-015",
+    title: "ปรับปรุงพื้นที่สำนักงานสาขา",
+    department: "ฝ่ายบริหารทั่วไป",
+    category: "อุปกรณ์สำนักงาน",
+    projectName: "โครงการเพิ่มประสิทธิภาพการดำเนินงาน",
+    projectId: "general-operations",
+    amount: 20000,
+    date: "02 พ.ย. 2569",
+    status: "กำลังดำเนินการ",
+    purpose: "ปรับปรุงพื้นที่ทำงานให้รองรับการใช้งานและการทำงานร่วมกัน",
+    requesterRole: "ผู้บริหาร",
+    requesterUsername: "ผู้บริหาร",
+    approvalStage: "คณะกรรมการบริหาร",
+  },
+  {
+    id: "2569-014",
+    title: "จัดซื้ออุปกรณ์ประชุมและนำเสนอ",
+    department: "ฝ่ายบริหารทั่วไป",
+    category: "อุปกรณ์สำนักงาน",
+    projectName: "โครงการเพิ่มประสิทธิภาพการดำเนินงาน",
+    projectId: "general-operations",
+    amount: 2500,
+    date: "01 พ.ย. 2569",
+    status: "รออนุมัติ",
+    purpose: "จัดหาอุปกรณ์สำหรับการประชุมและงานนำเสนอภายใน",
+    requesterRole: "พนักงาน",
+    requesterUsername: "แอดมิน",
+    approvalStage: "ฝ่ายการเงิน",
+  },
+  {
+    id: "2569-025",
+    title: "จัดหาอุปกรณ์สำนักงานสำหรับทีมขาย",
+    department: "ฝ่ายขาย",
+    category: "อุปกรณ์สำนักงาน",
+    amount: 28000,
+    date: "19 พ.ย. 2569",
+    status: "รออนุมัติ",
+    purpose: "จัดหาอุปกรณ์ทำงานเพิ่มเติมสำหรับทีมขายในไตรมาสถัดไป",
+    requesterRole: "พนักงาน",
+    requesterUsername: "พนักงาน",
+    approvalStage: "หัวหน้าแผนก",
+  },
+  {
+    id: "2569-026",
+    title: "ขยายพื้นที่เก็บเอกสารของแผนก",
+    department: "ฝ่ายขาย",
+    category: "อุปกรณ์สำนักงาน",
+    amount: 85000,
+    date: "20 พ.ย. 2569",
+    status: "รออนุมัติ",
+    purpose: "จัดเตรียมพื้นที่เก็บเอกสารและอุปกรณ์ให้มีความปลอดภัย",
+    requesterRole: "หัวหน้าแผนก",
+    requesterUsername: "หัวหน้าแผนก",
     approvalStage: "ผู้บริหาร",
+  },
+  {
+    id: "2569-027",
+    title: "จัดจ้างที่ปรึกษาตรวจสอบระบบงบประมาณ",
+    department: "ฝ่ายบริหารทั่วไป",
+    category: "โครงการพัฒนาธุรกิจ",
+    amount: 350000,
+    date: "21 พ.ย. 2569",
+    status: "รออนุมัติ",
+    purpose: "ตรวจสอบและปรับปรุงระบบควบคุมงบประมาณขององค์กร",
+    requesterRole: "ผู้บริหาร",
+    requesterUsername: "ผู้บริหาร",
+    approvalStage: "คณะกรรมการบริหาร",
+  },
+  {
+    id: "2569-028",
+    title: "ตรวจจ่ายค่าเดินทางสำรองสำหรับโครงการเร่งด่วน",
+    department: "ฝ่ายบัญชีและการเงิน",
+    category: "การเดินทางและรับรองลูกค้า",
+    amount: 2800,
+    date: "22 พ.ย. 2569",
+    status: "รออนุมัติ",
+    purpose: "เบิกสำรองค่าเดินทางสำหรับโครงการที่เริ่มดำเนินการทันที",
+    requesterRole: "ฝ่ายการเงิน",
+    requesterUsername: "ฝ่ายการเงิน",
+    approvalStage: "ฝ่ายการเงิน",
+  },
+  {
+    id: "2569-029",
+    title: "อนุมัติแผนลงทุนเทคโนโลยีองค์กร",
+    department: "ฝ่ายบริหารทั่วไป",
+    category: "ซอฟต์แวร์และระบบงาน",
+    amount: 480000,
+    date: "23 พ.ย. 2569",
+    status: "รออนุมัติ",
+    purpose: "วางระบบเทคโนโลยีและความปลอดภัยเพื่อรองรับการเติบโต",
+    requesterRole: "คณะกรรมการบริหาร",
+    requesterUsername: "คณะกรรมการบริหาร",
+    approvalStage: "คณะกรรมการบริหาร",
+  },
+  {
+    id: "2569-030",
+    title: "จัดซื้ออุปกรณ์จัดเก็บข้อมูลทีมขาย",
+    department: "ฝ่ายขาย",
+    category: "อุปกรณ์สำนักงาน",
+    projectId: "sales-growth",
+    projectName: "โครงการขยายฐานลูกค้าองค์กร",
+    amount: 10000,
+    date: "20 พ.ย. 2569",
+    status: "อนุมัติแล้ว",
+    purpose: "จัดซื้ออุปกรณ์จัดเก็บข้อมูลสำหรับเอกสารลูกค้า",
+    requesterRole: "พนักงาน",
+    requesterUsername: "พนักงาน",
+    reimbursementType: "เบิกล่วงหน้า",
+  },
+  {
+    id: "2569-031",
+    title: "ค่าเดินทางเข้าพบลูกค้าประจำเดือน",
+    department: "ฝ่ายขาย",
+    category: "การเดินทางและรับรองลูกค้า",
+    projectId: "sales-growth",
+    projectName: "โครงการขยายฐานลูกค้าองค์กร",
+    amount: 12000,
+    date: "19 พ.ย. 2569",
+    status: "อนุมัติแล้ว",
+    purpose: "สำรองค่าเดินทางเพื่อเข้าพบลูกค้าองค์กร",
+    requesterRole: "พนักงาน",
+    requesterUsername: "พนักงาน",
+    reimbursementType: "เบิกล่วงหน้า",
+  },
+  {
+    id: "2569-032",
+    title: "สำรองจัดซื้ออุปกรณ์ตรวจนับครุภัณฑ์",
+    department: "ฝ่ายบัญชีและการเงิน",
+    category: "อุปกรณ์สำนักงาน",
+    projectId: "finance-systems",
+    projectName: "โครงการพัฒนาระบบบัญชี",
+    amount: 10000,
+    date: "15 พ.ย. 2569",
+    status: "อนุมัติแล้ว",
+    purpose: "สำรองค่าใช้จ่ายจัดซื้ออุปกรณ์สำหรับตรวจนับครุภัณฑ์ประจำปี",
+    requesterRole: "ฝ่ายการเงิน",
+    requesterUsername: "ฝ่ายการเงิน",
+    reimbursementType: "เบิกล่วงหน้า",
+  },
+  {
+    id: "2569-033",
+    title: "อบรมการจัดทำรายงานบัญชีประจำเดือน",
+    department: "ฝ่ายบัญชีและการเงิน",
+    category: "การฝึกอบรม",
+    projectId: "finance-systems",
+    projectName: "โครงการพัฒนาระบบบัญชี",
+    amount: 4000,
+    date: "18 พ.ย. 2569",
+    status: "อนุมัติแล้ว",
+    purpose: "อบรมการใช้งานเครื่องมือและมาตรฐานการจัดทำรายงานบัญชี",
+    requesterRole: "ฝ่ายการเงิน",
+    requesterUsername: "ฝ่ายการเงิน",
+    reimbursementType: "เบิกย้อนหลัง",
+  },
+  {
+    id: "2569-034",
+    title: "จัดทำสื่อประชาสัมพันธ์โครงการองค์กร",
+    department: "ฝ่ายบริหารทั่วไป",
+    category: "โครงการพัฒนาธุรกิจ",
+    projectId: "general-operations",
+    projectName: "โครงการเพิ่มประสิทธิภาพการดำเนินงาน",
+    amount: 6000,
+    date: "17 พ.ย. 2569",
+    status: "อนุมัติแล้ว",
+    purpose: "จัดทำสื่อประชาสัมพันธ์ความคืบหน้าโครงการภายในองค์กร",
+    requesterRole: "ผู้บริหาร",
+    requesterUsername: "ผู้บริหาร",
+    reimbursementType: "เบิกล่วงหน้า",
+  },
+  {
+    id: "2569-035",
+    title: "จัดซื้ออุปกรณ์เสริมสำหรับห้องประชุม",
+    department: "ฝ่ายบริหารทั่วไป",
+    category: "การตลาดและประชาสัมพันธ์",
+    projectId: "general-operations",
+    projectName: "โครงการเพิ่มประสิทธิภาพการดำเนินงาน",
+    amount: 2000,
+    date: "16 พ.ย. 2569",
+    status: "อนุมัติแล้ว",
+    purpose: "จัดหาอุปกรณ์เพื่อสนับสนุนการประชุมและการนำเสนอ",
+    requesterRole: "หัวหน้าแผนก",
+    requesterUsername: "หัวหน้าแผนก",
+    reimbursementType: "เบิกย้อนหลัง",
+  },
+  {
+    id: "2569-036",
+    title: "อบรมทักษะการขายสำหรับทีมงาน",
+    department: "ฝ่ายขาย",
+    category: "การฝึกอบรม",
+    projectId: "sales-growth",
+    projectName: "โครงการขยายฐานลูกค้าองค์กร",
+    amount: 5000,
+    date: "14 พ.ย. 2569",
+    status: "อนุมัติแล้ว",
+    purpose: "อบรมทักษะการนำเสนอผลิตภัณฑ์และการดูแลลูกค้า",
+    requesterRole: "หัวหน้าแผนก",
+    requesterUsername: "หัวหน้าแผนก",
+    reimbursementType: "เบิกย้อนหลัง",
+  },
+  {
+    id: "2569-037",
+    title: "ปรับปรุงอุปกรณ์จัดเก็บเอกสารส่วนกลาง",
+    department: "ฝ่ายบริหารทั่วไป",
+    category: "อุปกรณ์สำนักงาน",
+    projectId: "general-operations",
+    projectName: "โครงการเพิ่มประสิทธิภาพการดำเนินงาน",
+    amount: 3000,
+    date: "12 พ.ย. 2569",
+    status: "อนุมัติแล้ว",
+    purpose: "ปรับปรุงอุปกรณ์จัดเก็บเอกสารของหน่วยงาน",
+    requesterRole: "แอดมิน",
+    requesterUsername: "แอดมิน",
+    reimbursementType: "เบิกย้อนหลัง",
+  },
+  {
+    id: "2569-038",
+    title: "อบรมการใช้งานระบบบัญชีรุ่นใหม่",
+    department: "ฝ่ายบัญชีและการเงิน",
+    category: "การฝึกอบรม",
+    projectId: "finance-systems",
+    projectName: "โครงการพัฒนาระบบบัญชี",
+    amount: 2000,
+    date: "10 พ.ย. 2569",
+    status: "อนุมัติแล้ว",
+    purpose: "อบรมการใช้งานระบบบัญชีแก่เจ้าหน้าที่ที่เกี่ยวข้อง",
+    requesterRole: "ฝ่ายการเงิน",
+    requesterUsername: "ฝ่ายการเงิน",
+    reimbursementType: "เบิกล่วงหน้า",
+  },
+  {
+    id: "2569-039",
+    title: "จัดซื้ออุปกรณ์สำนักงานสำหรับทีมขาย",
+    department: "ฝ่ายขาย",
+    category: "อุปกรณ์สำนักงาน",
+    projectId: "sales-growth",
+    projectName: "โครงการขยายฐานลูกค้าองค์กร",
+    amount: 2500,
+    date: "21 พ.ย. 2569",
+    status: "รออนุมัติ",
+    purpose: "จัดซื้ออุปกรณ์สำนักงานเพิ่มเติมสำหรับการทำงานของทีมขาย",
+    requesterRole: "พนักงาน",
+    requesterUsername: "พนักงาน",
+    approvalStage: "ฝ่ายการเงิน",
+    approvalPath: ["หัวหน้าแผนก", "ฝ่ายการเงิน"],
+    approvalHistory: [
+      {
+        stage: "หัวหน้าแผนก",
+        reviewerRole: "หัวหน้าแผนก",
+        reviewerName: "หัวหน้าแผนก",
+        decision: "อนุมัติ",
+        decidedAt: "21 พ.ย. 2569 10:00",
+        note: "ตรวจสอบรายละเอียดและเอกสารเบื้องต้นแล้ว",
+      },
+    ],
+  },
+  {
+    id: "2569-040",
+    title: "จัดซื้อวัสดุสำนักงานสำหรับฝ่ายขาย",
+    department: "ฝ่ายขาย",
+    category: "อุปกรณ์สำนักงาน",
+    projectId: "sales-growth",
+    projectName: "โครงการขยายฐานลูกค้าองค์กร",
+    amount: 4500,
+    date: "21 พ.ย. 2569",
+    status: "รออนุมัติ",
+    purpose: "คำขอที่หัวหน้าแผนกตรวจสอบแล้วและรอฝ่ายการเงินพิจารณา",
+    requesterRole: "พนักงาน",
+    requesterUsername: "พนักงาน",
+    approvalStage: "ฝ่ายการเงิน",
+    approvalPath: ["หัวหน้าแผนก", "ฝ่ายการเงิน"],
+    approvalHistory: [
+      {
+        stage: "หัวหน้าแผนก",
+        reviewerRole: "หัวหน้าแผนก",
+        reviewerName: "ธนกร วัฒนชัย",
+        decision: "อนุมัติ",
+        decidedAt: "21 พ.ย. 2569 09:30",
+        note: "อนุมัติตามรายละเอียดและงบประมาณของโครงการ",
+      },
+    ],
+  },
+  {
+    id: "2569-041",
+    title: "ต่ออายุซอฟต์แวร์ระบบบัญชี",
+    department: "ฝ่ายบัญชีและการเงิน",
+    category: "ซอฟต์แวร์และระบบงาน",
+    projectId: "finance-systems",
+    projectName: "โครงการพัฒนาระบบบัญชี",
+    amount: 12000,
+    date: "21 พ.ย. 2569",
+    status: "รออนุมัติ",
+    purpose: "คำขอต่ออายุระบบงานที่ผ่านการตรวจสอบจากหัวหน้าแล้ว",
+    requesterRole: "พนักงาน",
+    requesterUsername: "พนักงาน",
+    approvalStage: "ฝ่ายการเงิน",
+    approvalPath: ["หัวหน้าแผนก", "ฝ่ายการเงิน"],
+    approvalHistory: [
+      {
+        stage: "หัวหน้าแผนก",
+        reviewerRole: "หัวหน้าแผนก",
+        reviewerName: "ธนกร วัฒนชัย",
+        decision: "อนุมัติ",
+        decidedAt: "21 พ.ย. 2569 09:45",
+        note: "ตรวจสอบความจำเป็นและรายละเอียดโครงการแล้ว",
+      },
+    ],
+  },
+  {
+    id: "2569-042",
+    title: "จัดทำสื่อประชาสัมพันธ์สินค้าใหม่",
+    department: "ฝ่ายขาย",
+    category: "การตลาดและประชาสัมพันธ์",
+    projectId: "sales-growth",
+    projectName: "โครงการขยายฐานลูกค้าองค์กร",
+    amount: 35000,
+    date: "21 พ.ย. 2569",
+    status: "รออนุมัติ",
+    purpose: "คำขอที่ผ่านการพิจารณาจากหัวหน้าและผู้บริหารแล้ว",
+    requesterRole: "แอดมิน",
+    requesterUsername: "แอดมิน",
+    approvalStage: "ฝ่ายการเงิน",
+    approvalPath: ["หัวหน้าแผนก", "ผู้บริหาร", "ฝ่ายการเงิน"],
+    approvalHistory: [
+      {
+        stage: "หัวหน้าแผนก",
+        reviewerRole: "หัวหน้าแผนก",
+        reviewerName: "ธนกร วัฒนชัย",
+        decision: "อนุมัติ",
+        decidedAt: "21 พ.ย. 2569 09:00",
+        note: "อนุมัติรายละเอียดคำขอ",
+      },
+      {
+        stage: "ผู้บริหาร",
+        reviewerRole: "ผู้บริหาร",
+        reviewerName: "ณัฐวุฒิ ภูมิรักษ์",
+        decision: "อนุมัติ",
+        decidedAt: "21 พ.ย. 2569 09:20",
+        note: "อนุมัติแผนและความจำเป็นของโครงการ",
+      },
+    ],
+  },
+  {
+    id: "2569-013",
+    title: "จัดซื้อชุดอุปกรณ์สำหรับการประชุมไกล",
+    department: "ฝ่ายบริหารทั่วไป",
+    category: "อุปกรณ์สำนักงาน",
+    amount: 45000,
+    date: "31 ต.ค. 2569",
+    status: "อนุมัติแล้ว",
+    purpose: "รองรับการประชุมระยะไกลและการประสานงานระหว่างหน่วยงาน",
+    requesterRole: "คณะกรรมการบริหาร",
+    requesterUsername: "คณะกรรมการบริหาร",
+  },
+  {
+    id: "2569-012",
+    title: "พัฒนาชุดรายงานติดตามงบประมาณ",
+    department: "ฝ่ายบัญชีและการเงิน",
+    category: "ซอฟต์แวร์และระบบงาน",
+    amount: 80000,
+    date: "30 ต.ค. 2569",
+    status: "อนุมัติแล้ว",
+    purpose: "เพิ่มความถูกต้องในการติดตามงบประมาณรายโครงการ",
+    requesterRole: "ฝ่ายการเงิน",
+    requesterUsername: "ฝ่ายการเงิน",
+  },
+  {
+    id: "2569-011",
+    title: "จัดทำแผนการตลาดประจำไตรมาส",
+    department: "ฝ่ายขาย",
+    category: "การตลาดและประชาสัมพันธ์",
+    amount: 27000,
+    date: "29 ต.ค. 2569",
+    status: "ไม่อนุมัติ",
+    purpose: "ขยายการเข้าถึงลูกค้าผ่านแคมเปญและกิจกรรมตลาด",
+    requesterRole: "พนักงาน",
+    requesterUsername: "พนักงาน",
+  },
+  {
+    id: "2569-010",
+    title: "ปรับปรุงระบบบัญชีสำหรับทีมบริหาร",
+    department: "ฝ่ายบริหารทั่วไป",
+    category: "ซอฟต์แวร์และระบบงาน",
+    amount: 120000,
+    date: "28 ต.ค. 2569",
+    status: "กำลังดำเนินการ",
+    purpose: "จัดทำรายงานงบประมาณและสรุปผลที่ใช้งานร่วมกับฝ่ายบริหาร",
+    requesterRole: "แอดมิน",
+    requesterUsername: "แอดมิน",
+  },
+  {
+    id: "2569-009",
+    title: "จัดอบรมแผนงานเชิงกลยุทธ์",
+    department: "ฝ่ายบริหารทั่วไป",
+    category: "การฝึกอบรม",
+    amount: 65000,
+    date: "27 ต.ค. 2569",
+    status: "อนุมัติแล้ว",
+    purpose: "พัฒนาทักษะการวางแผนเชิงกลยุทธ์ให้ผู้บริหารระดับกลาง",
+    requesterRole: "ผู้บริหาร",
+    requesterUsername: "ผู้บริหาร",
+  },
+  {
+    id: "2569-008",
+    title: "จัดซื้ออุปกรณ์ติดตามผลการขาย",
+    department: "ฝ่ายขาย",
+    category: "อุปกรณ์สำนักงาน",
+    amount: 24000,
+    date: "26 ต.ค. 2569",
+    status: "อนุมัติแล้ว",
+    purpose: "เพิ่มประสิทธิภาพการติดตามยอดขายและความคืบหน้าโครงการ",
+    requesterRole: "หัวหน้าแผนก",
+    requesterUsername: "หัวหน้าแผนก",
   },
 ];
 
@@ -267,19 +784,30 @@ const navGroups = [
     items: [{ id: "budgets" as const, label: "จัดการโครงการ", icon: Wallet }],
   },
   {
-    label: "ประวัติและรายงาน",
+    label: "งานฝ่ายการเงิน",
     items: [
-      { id: "history" as const, label: "ประวัติการพิจารณา", icon: History },
       {
-        id: "reports" as const,
-        label: "ส่งออกรายงาน",
+        id: "fiscal-settings" as const,
+        label: "ตั้งค่ารอบปีงบประมาณ",
+        icon: CalendarDays,
+      },
+      {
+        id: "budget-report" as const,
+        label: "รายงานงบประมาณ",
         icon: ChartNoAxesColumnIncreasing,
       },
     ],
   },
   {
+    label: "ประวัติและรายงาน",
+    items: [{ id: "history" as const, label: "ประวัติการพิจารณา", icon: History }],
+  },
+  {
     label: "ระบบ",
-    items: [{ id: "settings" as const, label: "ตั้งค่าระบบ", icon: Settings }],
+    items: [
+      { id: "settings" as const, label: "ตั้งค่าระบบ", icon: Settings },
+      { id: "users" as const, label: "ผู้ใช้งานและภาพรวม", icon: Users },
+    ],
   },
 ];
 
@@ -324,11 +852,42 @@ const initialApprovalLimits: ApprovalLimits = {
   tier3Max: 300000,
 };
 
+const initialRoleRequestLimits: RoleRequestLimits = {
+  พนักงาน: 30000,
+  หัวหน้าแผนก: 100000,
+  ฝ่ายการเงิน: 200000,
+  ผู้บริหาร: 300000,
+  คณะกรรมการบริหาร: 500000,
+  แอดมิน: 1000000,
+};
+
+const defaultFiscalYear: FiscalYear = {
+  id: "fiscal-year-2569",
+  name: "ปีงบ 2569",
+  startDate: "2026-01-01",
+  endDate: "2026-12-31",
+  status: "เปิด",
+};
+
+const initialFiscalYears: FiscalYear[] = [defaultFiscalYear];
+
+const migrateRequestFiscalYear = (requests: BudgetRequest[]) =>
+  requests.map((request) => ({
+    ...request,
+    fiscalYearId: request.fiscalYearId ?? defaultFiscalYear.id,
+  }));
+
+const migrateProjectFiscalYear = (project: BudgetProject): BudgetProject => ({
+  ...project,
+  fiscalYearId: project.fiscalYearId ?? defaultFiscalYear.id,
+});
+
 const initialProjects: BudgetProject[] = [
   {
     id: "sales-growth",
     name: "โครงการขยายฐานลูกค้าองค์กร",
     department: "ฝ่ายขาย",
+    fiscalYearId: defaultFiscalYear.id,
     categories: [
       {
         id: "sales-travel",
@@ -367,6 +926,7 @@ const initialProjects: BudgetProject[] = [
     id: "finance-systems",
     name: "โครงการพัฒนาระบบบัญชี",
     department: "ฝ่ายบัญชีและการเงิน",
+    fiscalYearId: defaultFiscalYear.id,
     categories: [
       {
         id: "finance-software",
@@ -387,6 +947,7 @@ const initialProjects: BudgetProject[] = [
     id: "general-operations",
     name: "โครงการเพิ่มประสิทธิภาพการดำเนินงาน",
     department: "ฝ่ายบริหารทั่วไป",
+    fiscalYearId: defaultFiscalYear.id,
     categories: [
       {
         id: "general-equipment",
@@ -419,6 +980,16 @@ const mockDisplayNames: Record<UserRole, string> = {
   แอดมิน: "ปกรณ์ นาคะ",
 };
 
+const initialUsers: UserAccount[] = roles.map((role, index) => ({
+  id: `demo-${index + 1}`,
+  username: role,
+  role,
+  displayName: mockDisplayNames[role],
+  department: roleDepartments[role],
+  email: `demo-${index + 1}@budgetflow.local`,
+  active: true,
+}));
+
 const getApprovalPath = (
   amount: number,
   limits: ApprovalLimits,
@@ -426,25 +997,155 @@ const getApprovalPath = (
 ): ApprovalRole[] => {
   const stages: ApprovalRole[] =
     amount <= limits.tier1Max
-      ? ["ฝ่ายการเงิน"]
+      ? ["หัวหน้าแผนก"]
       : amount <= limits.tier2Max
-        ? ["หัวหน้าแผนก", "ฝ่ายการเงิน"]
+        ? ["หัวหน้าแผนก"]
         : amount <= limits.tier3Max
-          ? ["หัวหน้าแผนก", "ผู้บริหาร", "ฝ่ายการเงิน"]
-          : ["หัวหน้าแผนก", "ผู้บริหาร", "คณะกรรมการบริหาร", "ฝ่ายการเงิน"];
+          ? ["หัวหน้าแผนก", "ผู้บริหาร"]
+          : ["หัวหน้าแผนก", "ผู้บริหาร", "คณะกรรมการบริหาร"];
 
-  return stages.filter(
+  const approvalPath = stages.filter(
     (stage) =>
       !(requesterRole === "หัวหน้าแผนก" && stage === "หัวหน้าแผนก") &&
-      !(requesterRole === "ผู้บริหาร" && stage === "ผู้บริหาร"),
+      !(requesterRole === "ผู้บริหาร" && stage === "ผู้บริหาร") &&
+      !(requesterRole === "ฝ่ายการเงิน" && stage === "ฝ่ายการเงิน"),
   );
+  const resolvedPath: ApprovalRole[] = approvalPath.length
+    ? approvalPath
+    : requesterRole === "หัวหน้าแผนก"
+      ? ["ผู้บริหาร"]
+      : ["หัวหน้าแผนก"];
+  return requesterRole === "ฝ่ายการเงิน"
+    ? resolvedPath
+    : [...resolvedPath, "ฝ่ายการเงิน"];
 };
 
 const getApprovalStageLabel = (stage: ApprovalRole) => {
   if (stage === "ผู้บริหาร") return "ผอ.ฝ่าย";
   if (stage === "คณะกรรมการบริหาร") return "กรรมการผู้จัดการ";
-  if (stage === "ฝ่ายการเงิน") return "บัญชีตรวจสอบและการเงินทำจ่าย";
+  if (stage === "ฝ่ายการเงิน") return "ฝ่ายการเงิน";
   return stage;
+};
+
+const migrateLegacyApprovalWorkflow = (requests: BudgetRequest[]) =>
+  requests.map((request) => {
+    const needsApprovalPathUpdate =
+      request.status === "รออนุมัติ" &&
+      !request.approvalPath?.includes("ฝ่ายการเงิน");
+    if (!needsApprovalPathUpdate) return request;
+    const approvalPath = needsApprovalPathUpdate
+      ? getApprovalPath(
+          request.amount,
+          initialApprovalLimits,
+          request.requesterRole,
+        )
+      : request.approvalPath;
+    const approvalStage =
+      request.approvalStage &&
+      approvalPath?.includes(request.approvalStage)
+        ? request.approvalStage
+        : approvalPath?.[0];
+    return {
+      ...request,
+      ...(approvalPath
+        ? { approvalPath, approvalStage }
+        : {}),
+    };
+  });
+
+const migrateLegacyRequestRoles = (requests: BudgetRequest[]) =>
+  requests.map((request) => ({
+    ...request,
+    requesterRole:
+      String(request.requesterRole) === "ฝ่ายบัญชี"
+        ? "ฝ่ายการเงิน"
+        : request.requesterRole,
+    approvalHistory: request.approvalHistory?.map((entry) => ({
+      ...entry,
+      reviewerRole:
+        String(entry.reviewerRole) === "ฝ่ายบัญชี"
+          ? "ฝ่ายการเงิน"
+          : entry.reviewerRole,
+    })),
+  }));
+
+const removeSampleRequestLabels = (requests: BudgetRequest[]) =>
+  requests.map((request) => {
+    if (!["2569-040", "2569-041", "2569-042"].includes(request.id)) {
+      return request;
+    }
+    const title = request.title.replace(/^ตัวอย่าง:\s*/, "");
+    const purpose = request.purpose.replace(/^ตัวอย่าง/, "");
+    return title === request.title && purpose === request.purpose
+      ? request
+      : { ...request, title, purpose };
+  });
+
+const createDemoApprovalHistory = (
+  request: BudgetRequest,
+): ApprovalHistoryEntry[] => {
+  if (request.approvalHistory?.length) return request.approvalHistory;
+  if (request.status === "รออนุมัติ") return [];
+
+  const path =
+    request.approvalPath ??
+    getApprovalPath(request.amount, initialApprovalLimits, request.requesterRole);
+  if (!path.length) return [];
+
+  const currentStageIndex = request.approvalStage
+    ? path.indexOf(request.approvalStage)
+    : -1;
+  const completedCount =
+    request.status === "ไม่อนุมัติ"
+      ? currentStageIndex >= 0
+        ? currentStageIndex + 1
+        : 1
+      : request.status === "กำลังดำเนินการ"
+        ? currentStageIndex >= 0
+          ? currentStageIndex
+          : Math.max(1, path.length - 1)
+        : path.length;
+
+  return path.slice(0, completedCount).map((stage, index, stages) => ({
+    stage,
+    reviewerRole: stage,
+    reviewerName: mockDisplayNames[stage],
+    decision:
+      request.status === "ไม่อนุมัติ" && index === stages.length - 1
+        ? "ไม่อนุมัติ"
+        : "อนุมัติ",
+    decidedAt: `${request.date} 09:00`,
+    note:
+      request.status === "ไม่อนุมัติ" && index === stages.length - 1
+        ? "ไม่อนุมัติตามขั้นตอนการพิจารณา"
+        : "อนุมัติตามขั้นตอนการพิจารณา",
+  }));
+};
+
+const normalizeRequestApprovalHistory = (requests: BudgetRequest[]) =>
+  requests.map((request) => ({
+    ...request,
+    approvalHistory: createDemoApprovalHistory(request),
+  }));
+
+const getProjectCategoryRequestAmount = (
+  request: BudgetRequest,
+  project: BudgetProject,
+  category: ProjectBudgetCategory,
+) => {
+  if (request.budgetAllocations) {
+    return request.budgetAllocations
+      .filter(
+        (allocation) =>
+          allocation.projectId === project.id &&
+          allocation.category === category.name,
+      )
+      .reduce((amount, allocation) => amount + allocation.amount, 0);
+  }
+  return request.projectId === project.id &&
+    (request.budgetCategory ?? request.category) === category.name
+    ? request.amount
+    : 0;
 };
 
 const getCommittedProjectCategoryAmount = (
@@ -455,24 +1156,54 @@ const getCommittedProjectCategoryAmount = (
   category.used +
   requests
     .reduce((total, request) => {
-      if (request.status === "ไม่อนุมัติ") return total;
-      if (request.budgetAllocations) {
-        return (
-          total +
-          request.budgetAllocations
-            .filter(
-              (allocation) =>
-                allocation.projectId === project.id &&
-                allocation.category === category.name,
-            )
-            .reduce((amount, allocation) => amount + allocation.amount, 0)
-        );
+      if (request.status === "ไม่อนุมัติ") {
+        return total;
       }
-      return request.projectId === project.id &&
-        (request.budgetCategory ?? request.category) === category.name
-        ? total + request.amount
-        : total;
+      return (
+        total + getProjectCategoryRequestAmount(request, project, category)
+      );
     }, 0);
+
+const getBudgetReportCategoryTotals = (
+  project: BudgetProject,
+  category: ProjectBudgetCategory,
+  requests: BudgetRequest[],
+) => {
+  const eligibleRequests = requests.filter(
+    (request) => request.status !== "ไม่อนุมัติ",
+  );
+  const actual = category.used + eligibleRequests
+    .filter(
+      (request) => request.status === "อนุมัติแล้ว",
+    )
+    .reduce(
+      (total, request) =>
+        total + getProjectCategoryRequestAmount(request, project, category),
+      0,
+    );
+  const reserved = eligibleRequests
+    .filter(
+      (request) => request.status !== "อนุมัติแล้ว",
+    )
+    .reduce(
+      (total, request) =>
+        total + getProjectCategoryRequestAmount(request, project, category),
+      0,
+    );
+
+  return {
+    budget: category.amount,
+    actual,
+    reserved,
+    remaining: category.amount - actual - reserved,
+    utilization:
+      category.amount > 0
+        ? Math.round(((actual + reserved) / category.amount) * 100)
+        : actual + reserved > 0
+          ? Number.POSITIVE_INFINITY
+          : 0,
+  };
+};
 
 const getDepartmentCategoryBudget = (
   department: string,
@@ -504,6 +1235,42 @@ const getDepartmentCategoryBudget = (
   };
 };
 
+const getDepartmentTotalBudget = (
+  department: string,
+  projects: BudgetProject[],
+  requests: BudgetRequest[],
+) => {
+  const departmentProjects = projects.filter(
+    (project) => project.department === department,
+  );
+  const amount = departmentProjects.reduce(
+    (total, project) =>
+      total +
+      project.categories.reduce(
+        (projectTotal, category) => projectTotal + category.amount,
+        0,
+      ),
+    0,
+  );
+  const committed = departmentProjects.reduce(
+    (total, project) =>
+      total +
+      project.categories.reduce(
+        (projectTotal, category) =>
+          projectTotal +
+          getCommittedProjectCategoryAmount(project, category, requests),
+        0,
+      ),
+    0,
+  );
+
+  return {
+    amount,
+    committed,
+    remaining: Math.max(0, amount - committed),
+  };
+};
+
 const roleAccess: Record<UserRole, Page[]> = {
   พนักงาน: ["overview", "create", "mine", "details"],
   หัวหน้าแผนก: [
@@ -520,8 +1287,9 @@ const roleAccess: Record<UserRole, Page[]> = {
     "mine",
     "approvals",
     "budgets",
+    "fiscal-settings",
+    "budget-report",
     "history",
-    "reports",
     "details",
   ],
   ผู้บริหาร: [
@@ -530,10 +1298,15 @@ const roleAccess: Record<UserRole, Page[]> = {
     "mine",
     "approvals",
     "history",
-    "reports",
     "details",
   ],
-  คณะกรรมการบริหาร: ["overview", "approvals", "history", "reports", "details"],
+  คณะกรรมการบริหาร: [
+    "overview",
+    "mine",
+    "approvals",
+    "history",
+    "details",
+  ],
   แอดมิน: [
     "overview",
     "create",
@@ -541,9 +1314,9 @@ const roleAccess: Record<UserRole, Page[]> = {
     "approvals",
     "budgets",
     "history",
-    "reports",
     "details",
     "settings",
+    "users",
   ],
 };
 
@@ -568,6 +1341,14 @@ const pageTitles: Record<Page, { title: string; subtitle: string }> = {
     title: "จัดการโครงการ",
     subtitle: "สร้างโครงการและจัดสรรวงเงินตามหมวดค่าใช้จ่าย",
   },
+  "fiscal-settings": {
+    title: "ตั้งค่ารอบปีงบประมาณ",
+    subtitle: "กำหนดรอบปีงบประมาณและบันทึกการจัดการยอดก่อนปิดงบ",
+  },
+  "budget-report": {
+    title: "รายงานงบประมาณ",
+    subtitle: "สรุปงบประมาณ ใช้จริง และยอดสำรองตามโครงการและหมวดค่าใช้จ่าย",
+  },
   history: {
     title: "ประวัติการพิจารณา",
     subtitle: "รายการคำขอและผลการพิจารณาที่ผ่านมา",
@@ -584,10 +1365,79 @@ const pageTitles: Record<Page, { title: string; subtitle: string }> = {
     title: "ตั้งค่าระบบ",
     subtitle: "จัดการบทบาทและสิทธิ์การเข้าถึง",
   },
+  users: {
+    title: "ผู้ใช้งานและภาพรวม",
+    subtitle: "ภาพรวมผู้ดูแลระบบและจัดการบัญชีผู้ใช้งาน",
+  },
 };
 
 const money = (amount: number) =>
   new Intl.NumberFormat("th-TH", { maximumFractionDigits: 0 }).format(amount);
+
+const downloadCsvFile = (rows: string[][], filename: string) => {
+  const csv = `\uFEFF${rows
+    .map((row) =>
+      row.map((cell) => `"${cell.replaceAll('"', '""')}"`).join(","),
+    )
+    .join("\r\n")}`;
+  const url = URL.createObjectURL(
+    new Blob([csv], { type: "text/csv;charset=utf-8" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+const formatActivityDate = (date: Date) =>
+  new Intl.DateTimeFormat("th-TH", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date);
+
+const parseBudgetDate = (value: string) => {
+  const isoDate = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoDate) {
+    return Date.UTC(Number(isoDate[1]), Number(isoDate[2]) - 1, Number(isoDate[3]));
+  }
+  const thaiDate = value.match(/^(\d{1,2})\s+(\S+)\s+(\d{4})/);
+  if (!thaiDate) return 0;
+  const month = {
+    "ม.ค.": 0,
+    "ก.พ.": 1,
+    "มี.ค.": 2,
+    "เม.ย.": 3,
+    "พ.ค.": 4,
+    "มิ.ย.": 5,
+    "ก.ค.": 6,
+    "ส.ค.": 7,
+    "ก.ย.": 8,
+    "ต.ค.": 9,
+    "พ.ย.": 10,
+    "ธ.ค.": 11,
+  }[thaiDate[2] as string];
+  if (month === undefined) return 0;
+  const year = Number(thaiDate[3]) - 543;
+  return Date.UTC(year, month, Number(thaiDate[1]));
+};
+
+const isDateInFiscalYear = (date: string, fiscalYear: FiscalYear) => {
+  const parsedDate = parseBudgetDate(date);
+  const startDate = parseBudgetDate(fiscalYear.startDate);
+  const endDate = parseBudgetDate(fiscalYear.endDate);
+  return parsedDate > 0 && parsedDate >= startDate && parsedDate <= endDate;
+};
+
+const isRequestInFiscalYear = (request: BudgetRequest, fiscalYear: FiscalYear) =>
+  isDateInFiscalYear(request.date, fiscalYear);
+
+const getRequestsInFiscalYear = (
+  requests: BudgetRequest[],
+  fiscalYear: FiscalYear,
+) => requests.filter((request) => isRequestInFiscalYear(request, fiscalYear));
 
 const formatFileSize = (size: number) =>
   size < 1024
@@ -619,11 +1469,14 @@ const getRequestedDateError = (
 const roleDescriptions: Record<UserRole, string> = {
   พนักงาน: "สร้างและติดตามคำขอของตนเอง",
   หัวหน้าแผนก: "ตรวจสอบและพิจารณาคำขอในแผนก",
-  ฝ่ายการเงิน: "ตรวจสอบคำขอและดำเนินการจ่ายเงิน",
+  ฝ่ายการเงิน: "ตรวจสอบและพิจารณาคำขอในขั้นฝ่ายการเงิน",
   ผู้บริหาร: "ติดตามภาพรวมและพิจารณาคำขอ",
   คณะกรรมการบริหาร: "ติดตามผลและพิจารณาระดับคณะกรรมการ",
   แอดมิน: "เข้าถึงทุกหน้าและตั้งค่าระบบ",
 };
+
+const lastAdminGuardrailMessage =
+  "ไม่สามารถดำเนินการได้ ต้องมีผู้ดูแลระบบ (แอดมิน) ที่เปิดใช้งานอยู่อย่างน้อย 1 บัญชีในระบบ";
 
 const canDecide = (role: UserRole) =>
   role === "หัวหน้าแผนก" ||
@@ -632,12 +1485,14 @@ const canDecide = (role: UserRole) =>
   role === "คณะกรรมการบริหาร" ||
   role === "แอดมิน";
 
-const pendingForRole = (requests: BudgetRequest[], role: UserRole) =>
-  requests.filter(
+const pendingForRole = (requests: BudgetRequest[], role: UserRole) => {
+  const approvalRole = role;
+  return requests.filter(
     (request) =>
       request.status === "รออนุมัติ" &&
-      (role === "แอดมิน" || request.approvalStage === role),
+      (approvalRole === "แอดมิน" || request.approvalStage === approvalRole),
   );
+};
 
 function getRequestsForRole(requests: BudgetRequest[], user: SessionUser) {
   if (user.role === "พนักงาน") {
@@ -653,6 +1508,165 @@ function getRequestsForRole(requests: BudgetRequest[], user: SessionUser) {
   }
   return requests;
 }
+
+function getHistoryRequestsForRole(
+  requests: BudgetRequest[],
+  user: SessionUser,
+) {
+  return requests.filter((request) => {
+    const hasApprovalHistory = Boolean(request.approvalHistory?.length);
+    if (user.role === "แอดมิน") {
+      return hasApprovalHistory || request.status !== "รออนุมัติ";
+    }
+    if (user.role === "พนักงาน") {
+      return (
+        request.requesterRole === user.role &&
+        (!request.requesterUsername || request.requesterUsername === user.username) &&
+        (hasApprovalHistory || request.status !== "รออนุมัติ")
+      );
+    }
+    return Boolean(
+      request.approvalHistory?.some(
+        (entry) => entry.reviewerRole === user.role,
+      ),
+    );
+  });
+}
+
+const DEMO_REQUEST_COUNT = 18;
+
+const getMyRequestsForRole = (
+  requests: BudgetRequest[],
+  user: SessionUser,
+  projects: BudgetProject[],
+  idStart = 100,
+) => {
+  const mine = requests.filter(
+    (request) =>
+      request.requesterRole === user.role &&
+      request.requesterUsername === user.username,
+  );
+  if (mine.length >= DEMO_REQUEST_COUNT) {
+    return mine.slice(0, DEMO_REQUEST_COUNT);
+  }
+
+  const roleTemplate = {
+    พนักงาน: {
+      department: "ฝ่ายขาย",
+      projectName: "โครงการขยายฐานลูกค้าองค์กร",
+    },
+    หัวหน้าแผนก: {
+      department: "ฝ่ายขาย",
+      projectName: "โครงการขยายฐานลูกค้าองค์กร",
+    },
+    ฝ่ายการเงิน: {
+      department: "ฝ่ายบัญชีและการเงิน",
+      projectName: "โครงการพัฒนาระบบบัญชี",
+    },
+    ผู้บริหาร: {
+      department: "ฝ่ายบริหารทั่วไป",
+      projectName: "โครงการเพิ่มประสิทธิภาพการดำเนินงาน",
+    },
+    คณะกรรมการบริหาร: {
+      department: "ฝ่ายบริหารทั่วไป",
+      projectName: "โครงการพัฒนาช่องทางขายสินค้าออนไลน์",
+    },
+    แอดมิน: {
+      department: "ฝ่ายบริหารทั่วไป",
+      projectName: "โครงการบริหารจัดการระบบ",
+    },
+  }[user.role];
+
+  const categoryNames = [
+    "อุปกรณ์สำนักงาน",
+    "ซอฟต์แวร์และระบบงาน",
+    "การฝึกอบรม",
+    "การเดินทางและรับรองลูกค้า",
+    "การตลาดและประชาสัมพันธ์",
+    "โครงการพัฒนาธุรกิจ",
+  ];
+  const statuses: RequestStatus[] = [
+    "รออนุมัติ",
+    "อนุมัติแล้ว",
+    "กำลังดำเนินการ",
+    "ไม่อนุมัติ",
+  ];
+  const titles = [
+    "จัดซื้ออุปกรณ์ทำงาน",
+    "พัฒนาระบบงานภายใน",
+    "อบรมพนักงาน",
+    "ประชุมและรับรองลูกค้า",
+    "จัดทำแคมเปญประชาสัมพันธ์",
+    "พัฒนาธุรกิจใหม่",
+  ];
+  const unique = new Map(mine.map((request) => [request.id, request]));
+  const departmentTotal = getDepartmentTotalBudget(
+    roleTemplate.department,
+    projects,
+    requests,
+  ).amount;
+  const existingAmount = mine.reduce((total, request) => total + request.amount, 0);
+  const slotsToFill = Math.max(0, DEMO_REQUEST_COUNT - mine.length);
+  const remainingAmount = Math.max(0, departmentTotal - existingAmount);
+  const generatedAmount =
+    slotsToFill > 0 ? Math.floor(remainingAmount / slotsToFill) : 0;
+
+  for (let index = mine.length; unique.size < DEMO_REQUEST_COUNT; index++) {
+    const sequence = index + 1;
+    const status = statuses[index % statuses.length];
+    const category = categoryNames[index % categoryNames.length];
+    const id = `2569-${String(idStart + sequence - 1).padStart(3, "0")}`;
+    const day = 18 - (index % 18);
+    const date = `${day} พ.ย. 2569`;
+    unique.set(id, {
+      id,
+      title: `${titles[index % titles.length]}ประจำงบประมาณ`,
+      department: roleTemplate.department,
+      category,
+      projectName: roleTemplate.projectName,
+      amount: generatedAmount,
+      date,
+      status,
+      purpose: `รายการ${titles[index % titles.length]}เพื่อสนับสนุนการดำเนินงานของ${roleTemplate.department}`,
+      requesterRole: user.role,
+      requesterUsername: user.username,
+      approvalStage:
+        status === "รออนุมัติ"
+          ? user.role === "พนักงาน"
+            ? "หัวหน้าแผนก"
+            : "ฝ่ายการเงิน"
+          : undefined,
+    });
+  }
+
+  return Array.from(unique.values()).slice(0, DEMO_REQUEST_COUNT);
+};
+
+const seedDemoRequestsForAllUsers = (
+  requests: BudgetRequest[],
+  projects: BudgetProject[],
+) =>
+  normalizeRequestApprovalHistory(
+    roles.reduce<BudgetRequest[]>((current, role, roleIndex) => {
+      const user: SessionUser = {
+        username: role,
+        role,
+        displayName: mockDisplayNames[role],
+        department: roleDepartments[role],
+      };
+      const roleRequests = getMyRequestsForRole(
+        current,
+        user,
+        projects,
+        100 + roleIndex * 20,
+      );
+      const existingIds = new Set(current.map((request) => request.id));
+      return [
+        ...current,
+        ...roleRequests.filter((request) => !existingIds.has(request.id)),
+      ];
+    }, requests),
+  );
 
 function StatusPill({ status }: { status: RequestStatus }) {
   const icon =
@@ -687,31 +1701,105 @@ function StatCard({
   note,
   icon,
   tone = "blue",
+  onClick,
 }: {
   label: string;
   value: string;
   note: ReactNode;
   icon: ReactNode;
   tone?: string;
+  onClick?: () => void;
 }) {
-  return (
-    <article className="stat-card">
+  const content = (
+    <>
       <div className={`stat-icon ${tone}`}>{icon}</div>
       <span className="stat-label">{label}</span>
       <strong className="stat-value">{value}</strong>
       <span className="stat-note">{note}</span>
-    </article>
+    </>
+  );
+  return onClick ? (
+    <button
+      className="stat-card stat-card-button"
+      type="button"
+      onClick={onClick}
+    >
+      {content}
+    </button>
+  ) : (
+    <article className="stat-card">{content}</article>
   );
 }
 
-function LoginScreen({ onLogin }: { onLogin: (user: SessionUser) => void }) {
+function LoginScreen({
+  users,
+  onLogin,
+}: {
+  users: UserAccount[];
+  onLogin: (user: SessionUser) => void;
+}) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [email, setEmail] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [mode, setMode] = useState<"login" | "request" | "email" | "reset">(
+    "login",
+  );
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setError("");
+    setSuccess("");
+
+    if (mode === "request") {
+      if (!email.trim()) {
+        setError("กรุณากรอกอีเมล");
+        return;
+      }
+      setMode("email");
+      return;
+    }
+
+    if (mode === "reset") {
+      const account = users.find(
+        (candidate) => candidate.username === username.trim(),
+      );
+      if (!account) {
+        setError("ไม่พบบัญชีผู้ใช้นี้ กรุณาตรวจสอบชื่อผู้ใช้");
+        return;
+      }
+      if (newPassword.length < 6) {
+        setError("รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร");
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        setError("รหัสผ่านใหม่และการยืนยันรหัสผ่านไม่ตรงกัน");
+        return;
+      }
+      try {
+        window.localStorage.setItem(
+          `budgetflow.password.${account.username}`,
+          newPassword,
+        );
+      } catch {
+        setError("บันทึกรหัสผ่านไม่ได้ กรุณาตรวจสอบการตั้งค่าเบราว์เซอร์");
+        return;
+      }
+      setPassword("");
+      setUsername(account.username);
+      setNewPassword("");
+      setConfirmPassword("");
+      setMode("login");
+      setSuccess("เปลี่ยนรหัสผ่านเรียบร้อยแล้ว กรุณาเข้าสู่ระบบ");
+      return;
+    }
+
+    if (mode !== "login") return;
+
     if (!password) {
       setError("กรุณากรอกรหัสผ่าน");
       return;
@@ -720,88 +1808,272 @@ function LoginScreen({ onLogin }: { onLogin: (user: SessionUser) => void }) {
       setError("กรุณากรอกชื่อผู้ใช้");
       return;
     }
-    const role = roles.find(
-      (candidate) => candidate === username.trim() && candidate === password,
+    const account = users.find(
+      (candidate) => candidate.username === username.trim(),
     );
-    if (!role) {
+    if (!account) {
+      setError("ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
+      return;
+    }
+    if (!account.active) {
+      setError("บัญชีนี้ถูกปิดใช้งาน กรุณาติดต่อผู้ดูแลระบบ");
+      return;
+    }
+    let expectedPassword: string;
+    try {
+      expectedPassword =
+        window.localStorage.getItem(`budgetflow.password.${account.username}`) ??
+        account.username;
+    } catch {
+      setError("ไม่สามารถอ่านข้อมูลบัญชีได้ กรุณาตรวจสอบการตั้งค่าเบราว์เซอร์");
+      return;
+    }
+    if (password !== expectedPassword) {
       setError("ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
       return;
     }
     onLogin({
-      username: role,
-      role,
-      displayName: mockDisplayNames[role],
-      department: roleDepartments[role],
+      username: account.username,
+      role: account.role,
+      displayName: account.displayName,
+      department: account.department,
     });
   };
 
   return (
     <div className="login-screen">
       <main className="login-main">
-        <form className="login-card" onSubmit={submit}>
+        <form
+          className="login-card"
+          onSubmit={submit}
+          noValidate={mode === "login" || mode === "reset"}
+        >
           <div className="login-card-heading">
             <span className="login-card-mark">
-              <Wallet size={20} />
+              {mode === "request" || mode === "email" ? (
+                <Mail size={20} />
+              ) : (
+                <Wallet size={20} />
+              )}
             </span>
           </div>
-          <h2>เข้าสู่ระบบ</h2>
+          <h2>
+            {mode === "request"
+              ? "ขอรีเซ็ตรหัสผ่าน"
+              : mode === "email"
+                ? "ตรวจสอบอีเมลของคุณ"
+                : mode === "reset"
+                  ? "ตั้งรหัสผ่านใหม่"
+                  : "เข้าสู่ระบบ"}
+          </h2>
           <p className="login-card-subtitle">
-            กรอกข้อมูลเพื่อเข้าสู่ระบบจัดการงบประมาณ
+            {mode === "request"
+              ? "กรอกอีเมลที่ใช้ลงทะเบียนเพื่อรับลิงก์รีเซ็ตรหัสผ่าน"
+              : mode === "email"
+                ? "ส่งคำขอแล้ว หากเป็นระบบจริง ลิงก์จะถูกส่งไปยังอีเมลนี้"
+                : mode === "reset"
+                  ? "เลือกบัญชีตัวอย่างและกำหนดรหัสผ่านใหม่"
+                  : "กรอกข้อมูลเพื่อเข้าสู่ระบบจัดการงบประมาณ"}
           </p>
 
-          <label className="field login-field">
-            <span>ชื่อผู้ใช้</span>
-            <span className="login-input-wrap">
-              <UserRound size={17} />
-              <input
-                autoComplete="username"
-                type="text"
-                value={username}
-                aria-invalid={Boolean(error)}
-                onChange={(event) => {
-                  setUsername(event.target.value);
-                  setError("");
-                }}
-                placeholder="กรอกชื่อบทบาท"
-              />
-            </span>
-          </label>
-
-          <label className="field login-field">
-            <span>รหัสผ่าน</span>
-            <span className="login-input-wrap">
-              <LockKeyhole className="password-lock" size={16} />
-              <input
-                autoComplete="current-password"
-                type={showPassword ? "text" : "password"}
-                value={password}
-                aria-invalid={Boolean(error)}
-                onChange={(event) => {
-                  setPassword(event.target.value);
-                  setError("");
-                }}
-                placeholder="กรอกรหัสผ่าน"
-              />
+          {mode === "login" && (
+            <>
+              <label className="field login-field">
+                <span>ชื่อผู้ใช้</span>
+                <span className="login-input-wrap">
+                  <UserRound size={17} />
+                  <input
+                    autoComplete="username"
+                    type="text"
+                    value={username}
+                    aria-invalid={Boolean(error)}
+                    onChange={(event) => {
+                      setUsername(event.target.value);
+                      setError("");
+                      setSuccess("");
+                    }}
+                    placeholder="กรอกชื่อผู้ใช้"
+                  />
+                </span>
+              </label>
+              <label className="field login-field">
+                <span>รหัสผ่าน</span>
+                <span className="login-input-wrap">
+                  <LockKeyhole className="password-lock" size={16} />
+                  <input
+                    autoComplete="current-password"
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    aria-invalid={Boolean(error)}
+                    onChange={(event) => {
+                      setPassword(event.target.value);
+                      setError("");
+                      setSuccess("");
+                    }}
+                    placeholder="กรอกรหัสผ่าน"
+                  />
+                  <button
+                    className="password-toggle"
+                    type="button"
+                    aria-label={showPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
+                    title={showPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
+                    onClick={() => setShowPassword((visible) => !visible)}
+                  >
+                    {showPassword ? <Eye size={17} /> : <EyeOff size={17} />}
+                  </button>
+                </span>
+              </label>
               <button
-                className="password-toggle"
+                className="login-forgot-link"
                 type="button"
-                aria-label={showPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
-                onClick={() => setShowPassword((visible) => !visible)}
+                onClick={() => {
+                  setMode("request");
+                  setError("");
+                  setSuccess("");
+                }}
               >
-                {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                ลืมรหัสผ่าน?
               </button>
-            </span>
-          </label>
+            </>
+          )}
+
+          {mode === "request" && (
+            <label className="field login-field">
+              <span>อีเมล</span>
+              <span className="login-input-wrap">
+                <Mail size={17} />
+                <input
+                  autoComplete="email"
+                  type="email"
+                  value={email}
+                  aria-invalid={Boolean(error)}
+                  onChange={(event) => {
+                    setEmail(event.target.value);
+                    setError("");
+                  }}
+                  placeholder="name@example.com"
+                  required
+                />
+              </span>
+            </label>
+          )}
+
+          {mode === "email" && (
+            <div className="login-email-preview" role="status">
+              <div className="login-email-preview-heading">
+                <Mail size={17} />
+                <strong>อีเมลรีเซ็ตรหัสผ่าน (จำลอง)</strong>
+              </div>
+              <p>ถึง: {email}</p>
+              <p>
+                ระบบจริงจะส่งลิงก์สำหรับเปลี่ยนรหัสผ่านให้คุณ
+                โหมดตัวอย่างนี้ยังไม่ได้เชื่อมต่อผู้ให้บริการอีเมล
+              </p>
+              <button
+                className="button button-primary login-submit"
+                type="button"
+                onClick={() => {
+                  setMode("reset");
+                  setError("");
+                }}
+              >
+                เปิดลิงก์รีเซ็ตรหัสผ่าน <ChevronRight size={17} />
+              </button>
+            </div>
+          )}
+
+          {mode === "reset" && (
+            <>
+              <label className="field login-field">
+                <span>บัญชีตัวอย่าง</span>
+                <span className="login-input-wrap">
+                  <UserRound size={17} />
+                  <input
+                    autoComplete="username"
+                    type="text"
+                    value={username}
+                    aria-invalid={Boolean(error)}
+                    onChange={(event) => {
+                      setUsername(event.target.value);
+                      setError("");
+                    }}
+                    placeholder="กรอกชื่อผู้ใช้"
+                  />
+                </span>
+              </label>
+              <label className="field login-field">
+                <span>รหัสผ่านใหม่</span>
+                <span className="login-input-wrap">
+                  <LockKeyhole className="password-lock" size={16} />
+                  <input
+                    autoComplete="new-password"
+                    type="password"
+                    value={newPassword}
+                    aria-invalid={Boolean(error)}
+                    onChange={(event) => {
+                      setNewPassword(event.target.value);
+                      setError("");
+                    }}
+                    placeholder="อย่างน้อย 6 ตัวอักษร"
+                  />
+                </span>
+              </label>
+              <label className="field login-field">
+                <span>ยืนยันรหัสผ่านใหม่</span>
+                <span className="login-input-wrap">
+                  <LockKeyhole className="password-lock" size={16} />
+                  <input
+                    autoComplete="new-password"
+                    type="password"
+                    value={confirmPassword}
+                    aria-invalid={Boolean(error)}
+                    onChange={(event) => {
+                      setConfirmPassword(event.target.value);
+                      setError("");
+                    }}
+                    placeholder="กรอกรหัสผ่านใหม่อีกครั้ง"
+                  />
+                </span>
+              </label>
+              <p className="login-reset-note">
+                โหมดตัวอย่าง: การเปลี่ยนรหัสผ่านนี้จะบันทึกไว้ในเบราว์เซอร์นี้เท่านั้น
+              </p>
+            </>
+          )}
 
           {error && (
             <p className="login-error" role="alert">
               {error}
             </p>
           )}
+          {success && (
+            <p className="login-success" role="status">
+              {success}
+            </p>
+          )}
 
-          <button className="button button-primary login-submit" type="submit">
-            เข้าสู่ระบบ <ChevronRight size={17} />
-          </button>
+          {mode !== "email" && (
+            <button className="button button-primary login-submit" type="submit">
+              {mode === "request"
+                ? "ส่งคำขอรีเซ็ตรหัสผ่าน"
+                : mode === "reset"
+                  ? "บันทึกรหัสผ่านใหม่"
+                  : "เข้าสู่ระบบ"}
+              {mode === "reset" ? null : <ChevronRight size={17} />}
+            </button>
+          )}
+          {mode !== "login" && (
+            <button
+              className="login-back-link"
+              type="button"
+              onClick={() => {
+                setMode(mode === "reset" ? "email" : "login");
+                setError("");
+              }}
+            >
+              {mode === "reset" ? "กลับไปที่อีเมลจำลอง" : "กลับไปเข้าสู่ระบบ"}
+            </button>
+          )}
         </form>
         <span className="login-copyright">
           © 2569 BudgetFlow · ระบบคำขอและอนุมัติงบประมาณ
@@ -881,7 +2153,154 @@ function ProfileDialog({
 function App() {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [page, setPage] = useState<Page>("overview");
-  const [requests, setRequests] = useState(initialRequests);
+  const [fiscalYears, setFiscalYears] = useState<FiscalYear[]>(() => {
+    try {
+      const saved = window.localStorage.getItem("budgetflow.fiscalYears.v1");
+      if (!saved) return initialFiscalYears;
+      const savedFiscalYears = JSON.parse(saved) as FiscalYear[];
+      if (!Array.isArray(savedFiscalYears) || !savedFiscalYears.length) {
+        return initialFiscalYears;
+      }
+      const savedIds = new Set(savedFiscalYears.map((year) => year.id));
+      return [
+        ...savedFiscalYears,
+        ...initialFiscalYears.filter((year) => !savedIds.has(year.id)),
+      ];
+    } catch {
+      return initialFiscalYears;
+    }
+  });
+  const [selectedFiscalYearId, setSelectedFiscalYearId] = useState(
+    () => {
+      const fallbackId =
+        fiscalYears[0]?.id ?? defaultFiscalYear.id;
+      try {
+        const savedId = window.localStorage.getItem(
+          "budgetflow.selectedFiscalYear.v1",
+        );
+        return fiscalYears.some((year) => year.id === savedId)
+          ? savedId ?? fallbackId
+          : fallbackId;
+      } catch {
+        return fallbackId;
+      }
+    },
+  );
+  const [budgetClosingRecords, setBudgetClosingRecords] = useState<
+    BudgetClosingRecord[]
+  >(() => {
+    try {
+      const saved = window.localStorage.getItem("budgetflow.budgetClosings.v1");
+      if (!saved) return [];
+      const records = JSON.parse(saved) as BudgetClosingRecord[];
+      return Array.isArray(records) ? records : [];
+    } catch {
+      return [];
+    }
+  });
+  const [users, setUsers] = useState<UserAccount[]>(() => {
+    try {
+      const saved = window.localStorage.getItem("budgetflow.users.v1");
+      if (!saved) return initialUsers;
+      const savedUsers = JSON.parse(saved) as UserAccount[];
+      if (!Array.isArray(savedUsers)) return initialUsers;
+      const adminSeed = initialUsers.find(
+        (account) => account.role === "แอดมิน",
+      );
+      const restoredUsers = savedUsers.map((account) => {
+        const role =
+          String(account.role) === "ฝ่ายบัญชี"
+            ? ("ฝ่ายการเงิน" as const)
+            : account.role;
+        if (
+          adminSeed &&
+          (account.username === adminSeed.username ||
+            account.displayName === adminSeed.displayName)
+        ) {
+          return { ...account, role: adminSeed.role };
+        }
+        return role === account.role ? account : { ...account, role };
+      });
+      const savedUsernames = new Set(
+        restoredUsers.map((account) => account.username),
+      );
+      const savedIds = new Set(restoredUsers.map((account) => account.id));
+      const missingSeedUsers = initialUsers.filter(
+        (account) => !savedUsernames.has(account.username),
+      );
+      const addedSeedUsers = missingSeedUsers.map((account) => {
+        let id = account.id;
+        let suffix = 1;
+        while (savedIds.has(id)) {
+          id = `${account.id}-restored-${suffix}`;
+          suffix += 1;
+        }
+        savedIds.add(id);
+        return { ...account, id };
+      });
+      return [
+        ...restoredUsers,
+        ...addedSeedUsers,
+      ];
+    } catch {
+      return initialUsers;
+    }
+  });
+  const [auditEvents, setAuditEvents] = useState<UserAuditEvent[]>(() => {
+    try {
+      const saved = window.localStorage.getItem("budgetflow.audit.v1");
+      if (!saved) return [];
+      const events = JSON.parse(saved) as UserAuditEvent[];
+      return Array.isArray(events) ? events : [];
+    } catch {
+      return [];
+    }
+  });
+  const [requests, setRequests] = useState<BudgetRequest[]>(() => {
+    try {
+      const saved = window.localStorage.getItem("budgetflow.requests.v2");
+      if (!saved) {
+        return migrateLegacyApprovalWorkflow(
+          migrateRequestFiscalYear(
+            seedDemoRequestsForAllUsers(initialRequests, initialProjects),
+          ),
+        );
+      }
+      const savedRequests = migrateRequestFiscalYear(
+        removeSampleRequestLabels(
+          migrateLegacyRequestRoles(
+            (JSON.parse(saved) as BudgetRequest[]).map((request) =>
+              request.id === "2569-016" &&
+              request.title === "จัดซื้อเครื่องมือวิเคราะห์งบประมาณ" &&
+              request.projectId === "finance-systems" &&
+              request.category === "ซอฟต์แวร์และระบบงาน" &&
+              request.amount === 35000
+                ? { ...request, amount: 15000 }
+                : request,
+            ),
+          ),
+        ),
+      );
+      const savedIds = new Set(savedRequests.map((request) => request.id));
+      return migrateLegacyApprovalWorkflow(
+        migrateRequestFiscalYear(
+          seedDemoRequestsForAllUsers(
+            [
+              ...savedRequests,
+              ...initialRequests.filter((request) => !savedIds.has(request.id)),
+            ],
+            initialProjects,
+          ),
+        ),
+      );
+    } catch {
+      return migrateLegacyApprovalWorkflow(
+        migrateRequestFiscalYear(
+          seedDemoRequestsForAllUsers(initialRequests, initialProjects),
+        ),
+      );
+    }
+  });
   const [selectedRequestId, setSelectedRequestId] = useState(
     initialRequests[0].id,
   );
@@ -891,9 +2310,60 @@ function App() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [modal, setModal] = useState<"approve" | "reject" | null>(null);
   const [notice, setNotice] = useState("");
+  const [noticeIsError, setNoticeIsError] = useState(false);
   const [decisionNote, setDecisionNote] = useState("");
-  const [projects, setProjects] = useState(initialProjects);
-  const [approvalLimits, setApprovalLimits] = useState(initialApprovalLimits);
+  const [projects, setProjects] = useState<BudgetProject[]>(() => {
+    try {
+      const saved = window.localStorage.getItem("budgetflow.projects.v2");
+      if (!saved) return initialProjects;
+      const savedProjects = (JSON.parse(saved) as BudgetProject[]).map(
+        migrateProjectFiscalYear,
+      );
+      const savedIds = new Set(savedProjects.map((project) => project.id));
+      return [
+        ...savedProjects,
+        ...initialProjects
+          .filter((project) => !savedIds.has(project.id))
+          .map(migrateProjectFiscalYear),
+      ];
+    } catch {
+      return initialProjects;
+    }
+  });
+  const [approvalLimits, setApprovalLimits] = useState<ApprovalLimits>(() => {
+    try {
+      const saved = window.localStorage.getItem(
+        "budgetflow.approvalLimits.v1",
+      );
+      if (!saved) return initialApprovalLimits;
+      const limits = JSON.parse(saved) as ApprovalLimits;
+      if (
+        limits.tier1Max > 0 &&
+        limits.tier2Max > limits.tier1Max &&
+        limits.tier3Max > limits.tier2Max
+      ) {
+        return limits;
+      }
+    } catch {
+      // Use the default limits if saved settings are invalid.
+    }
+    return initialApprovalLimits;
+  });
+  const [roleRequestLimits, setRoleRequestLimits] =
+    useState<RoleRequestLimits>(() => {
+      try {
+        const saved = window.localStorage.getItem(
+          "budgetflow.roleRequestLimits.v1",
+        );
+        if (saved) {
+          const limits = JSON.parse(saved) as RoleRequestLimits;
+          if (roles.every((role) => Number(limits[role]) > 0)) return limits;
+        }
+      } catch {
+        // Use defaults if saved role limits are invalid.
+      }
+      return initialRoleRequestLimits;
+    });
   const [requestDateBounds, setRequestDateBounds] = useState({
     today: "",
     yesterday: "",
@@ -913,6 +2383,61 @@ function App() {
     projectId: "",
     attachments: [],
   });
+  const selectedFiscalYear =
+    fiscalYears.find((year) => year.id === selectedFiscalYearId) ??
+    fiscalYears[0] ??
+    defaultFiscalYear;
+  useEffect(() => {
+    window.localStorage.setItem(
+      "budgetflow.fiscalYears.v1",
+      JSON.stringify(fiscalYears),
+    );
+  }, [fiscalYears]);
+  useEffect(() => {
+    window.localStorage.setItem(
+      "budgetflow.budgetClosings.v1",
+      JSON.stringify(budgetClosingRecords),
+    );
+  }, [budgetClosingRecords]);
+  useEffect(() => {
+    window.localStorage.setItem(
+      "budgetflow.selectedFiscalYear.v1",
+      selectedFiscalYear.id,
+    );
+  }, [selectedFiscalYear.id]);
+  useEffect(() => {
+    window.localStorage.setItem("budgetflow.users.v1", JSON.stringify(users));
+  }, [users]);
+  useEffect(() => {
+    window.localStorage.setItem(
+      "budgetflow.audit.v1",
+      JSON.stringify(auditEvents),
+    );
+  }, [auditEvents]);
+  useEffect(() => {
+    window.localStorage.setItem(
+      "budgetflow.requests.v2",
+      JSON.stringify(requests),
+    );
+  }, [requests]);
+  useEffect(() => {
+    window.localStorage.setItem(
+      "budgetflow.projects.v2",
+      JSON.stringify(projects),
+    );
+  }, [projects]);
+  useEffect(() => {
+    window.localStorage.setItem(
+      "budgetflow.approvalLimits.v1",
+      JSON.stringify(approvalLimits),
+    );
+  }, [approvalLimits]);
+  useEffect(() => {
+    window.localStorage.setItem(
+      "budgetflow.roleRequestLimits.v1",
+      JSON.stringify(roleRequestLimits),
+    );
+  }, [roleRequestLimits]);
   const selectedRequest =
     requests.find((request) => request.id === selectedRequestId) ?? requests[0];
 
@@ -921,14 +2446,21 @@ function App() {
     [requests, user],
   );
 
-  const myRequests = useMemo(
+  const fiscalYearRequests = useMemo(
+    () => getRequestsInFiscalYear(requests, selectedFiscalYear),
+    [requests, selectedFiscalYear],
+  );
+  const fiscalYearProjects = useMemo(
     () =>
-      user
-        ? requests.filter(
-            (request) => request.requesterUsername === user.username,
-          )
-        : [],
-    [requests, user],
+      projects.filter(
+        (project) => project.fiscalYearId === selectedFiscalYear.id,
+      ),
+    [projects, selectedFiscalYear.id],
+  );
+
+  const myRequests = useMemo(
+    () => (user ? getMyRequestsForRole(requests, user, projects) : []),
+    [requests, user, projects],
   );
 
   const filteredRequests = useMemo(() => {
@@ -944,6 +2476,16 @@ function App() {
         statusFilter === "ทั้งหมด" || request.status === statusFilter,
     );
   }, [myRequests, statusFilter]);
+
+  const historyRequests = useMemo(() => {
+    if (!user) return [];
+    return getHistoryRequestsForRole(requests, user).filter(
+      (request) =>
+        statusFilter === "ทั้งหมด" || request.status === statusFilter,
+    ).sort((left, right) =>
+      left.id.localeCompare(right.id, undefined, { numeric: true }),
+    );
+  }, [requests, statusFilter, user]);
 
   const navigate = (nextPage: Page) => {
     if (!user || !roleAccess[user.role].includes(nextPage)) {
@@ -1004,9 +2546,238 @@ function App() {
     setNotice("");
   };
 
-  const showNotice = (message: string) => {
+  const showNotice = (
+    message: string,
+    tone: "success" | "error" = "success",
+  ) => {
     setNotice(message);
+    setNoticeIsError(tone === "error");
     window.setTimeout(() => setNotice(""), 3500);
+  };
+
+  const isRequestReadOnly = (request: BudgetRequest) => {
+    const assignedYear = fiscalYears.find(
+      (year) => year.id === request.fiscalYearId,
+    );
+    return (
+      assignedYear?.status === "ปิดแล้ว" ||
+      fiscalYears.some(
+        (year) =>
+          year.status === "ปิดแล้ว" &&
+          (isDateInFiscalYear(request.date, year) ||
+            (request.requestedDate
+              ? isDateInFiscalYear(request.requestedDate, year)
+              : false)),
+      )
+    );
+  };
+
+  const closeFiscalYear = (
+    fiscalYearId: string,
+    records: BudgetClosingRecord[],
+  ) => {
+    const fiscalYear = fiscalYears.find((year) => year.id === fiscalYearId);
+    if (!fiscalYear || fiscalYear.status === "ปิดแล้ว") {
+      showNotice("รอบปีงบประมาณนี้ปิดแล้วหรือไม่พบข้อมูล", "error");
+      return;
+    }
+
+    const requestsInYear = getRequestsInFiscalYear(requests, fiscalYear);
+    const projectsToManage = projects
+      .filter((project) => project.fiscalYearId === fiscalYearId)
+      .filter((project) => {
+        const remaining = project.categories.reduce(
+          (total, category) =>
+            total +
+            getBudgetReportCategoryTotals(
+              project,
+              category,
+              requestsInYear,
+            ).remaining,
+          0,
+        );
+        return remaining > 0;
+      });
+    const recordByProject = new Map(
+      records.map((record) => [record.projectId, record]),
+    );
+    const hasMissingManagement = projectsToManage.some((project) => {
+      const record = recordByProject.get(project.id);
+      return (
+        !record ||
+        !["คืนเข้าคลัง", "ยกไปปีถัดไป", "อื่น ๆ"].includes(
+          record.disposition,
+        ) ||
+        !record.recordedBy.trim() ||
+        !record.recordedAt ||
+        (record.disposition === "อื่น ๆ" && !record.note.trim())
+      );
+    });
+    if (hasMissingManagement) {
+      showNotice("กรุณาเลือกและกรอกข้อมูลจัดการยอดคงเหลือให้ครบทุกโครงการ", "error");
+      return;
+    }
+
+    setBudgetClosingRecords((current) => [
+      ...current.filter((record) => record.fiscalYearId !== fiscalYearId),
+      ...records,
+    ]);
+    setFiscalYears((current) =>
+      current.map((year) =>
+        year.id === fiscalYearId ? { ...year, status: "ปิดแล้ว" } : year,
+      ),
+    );
+    showNotice(`ปิดงบประมาณ ${fiscalYear.name} เรียบร้อยแล้ว`);
+  };
+
+  const reopenFiscalYear = (fiscalYearId: string) => {
+    const fiscalYear = fiscalYears.find((year) => year.id === fiscalYearId);
+    if (
+      !user ||
+      user.role !== "ฝ่ายการเงิน" ||
+      !fiscalYear ||
+      fiscalYear.status !== "ปิดแล้ว"
+    ) {
+      showNotice("ไม่สามารถเปิดรอบปีงบประมาณนี้ได้", "error");
+      return;
+    }
+    if (
+      !window.confirm(
+        `ต้องการเปิด ${fiscalYear.name} อีกครั้งหรือไม่? ข้อมูลปิดงบเดิมจะยังคงอยู่`,
+      )
+    ) {
+      return;
+    }
+
+    setFiscalYears((current) =>
+      current.map((year) =>
+        year.id === fiscalYearId ? { ...year, status: "เปิด" } : year,
+      ),
+    );
+    showNotice(`เปิด ${fiscalYear.name} อีกครั้งแล้ว โดยเก็บข้อมูลปิดงบเดิมไว้`);
+  };
+
+  const recordUserActivity = (action: string) => {
+    setAuditEvents((current) => [
+      {
+        id: `${Date.now()}-${Math.random()}`,
+        action,
+        actor: user?.displayName ?? "ระบบ",
+        occurredAt: formatActivityDate(new Date()),
+      },
+      ...current,
+    ]);
+  };
+
+  const addManagedUser = (account: UserAccount) => {
+    setUsers((current) => [...current, account]);
+    recordUserActivity(`เพิ่มบัญชีผู้ใช้ ${account.username}`);
+    showNotice(`เพิ่มผู้ใช้งาน ${account.displayName} เรียบร้อยแล้ว`);
+  };
+
+  const updateManagedUser = (account: UserAccount) => {
+    const previous = users.find((item) => item.id === account.id);
+    if (!previous) return;
+    const roleChanged = previous.role !== account.role;
+    const usersAfterUpdate = users.map((item) =>
+      item.id === account.id ? account : item,
+    );
+    const activeAdminCountAfterUpdate = usersAfterUpdate.filter(
+      (item) => item.role === "แอดมิน" && item.active,
+    ).length;
+    const isRemovingActiveAdmin =
+      previous.role === "แอดมิน" &&
+      previous.active &&
+      account.role !== "แอดมิน";
+    if (
+      (roleChanged && previous.username === user?.username) ||
+      (isRemovingActiveAdmin && activeAdminCountAfterUpdate === 0)
+    ) {
+      showNotice(lastAdminGuardrailMessage, "error");
+      return;
+    }
+    let passwordMigrationFailed = false;
+    setUsers(usersAfterUpdate);
+    if (previous.username !== account.username) {
+      setRequests((current) =>
+        current.map((request) =>
+          request.requesterUsername === previous.username
+            ? { ...request, requesterUsername: account.username }
+            : request,
+        ),
+      );
+      try {
+        const oldPassword = window.localStorage.getItem(
+          `budgetflow.password.${previous.username}`,
+        );
+        if (oldPassword !== null) {
+          window.localStorage.setItem(
+            `budgetflow.password.${account.username}`,
+            oldPassword,
+          );
+        }
+      } catch {
+        passwordMigrationFailed = true;
+      }
+    }
+    if (user?.username === previous.username) {
+      setUser({
+        username: account.username,
+        role: account.role,
+        displayName: account.displayName,
+        department: account.department,
+      });
+      if (!roleAccess[account.role].includes(page)) {
+        setPage("overview");
+      }
+    }
+    recordUserActivity(`แก้ไขบัญชีผู้ใช้ ${account.username}`);
+    showNotice(
+      passwordMigrationFailed
+        ? "แก้ไขบัญชีแล้ว แต่ย้ายรหัสผ่านเดิมไม่ได้"
+        : `บันทึกข้อมูล ${account.displayName} เรียบร้อยแล้ว`,
+    );
+  };
+
+  const setManagedUserActive = (account: UserAccount, active: boolean) => {
+    const previous = users.find((item) => item.id === account.id);
+    if (!previous) return;
+    const usersAfterUpdate = users.map((item) =>
+      item.id === account.id ? { ...item, active } : item,
+    );
+    const activeAdminCountAfterUpdate = usersAfterUpdate.filter(
+      (item) => item.role === "แอดมิน" && item.active,
+    ).length;
+    const isRemovingActiveAdmin =
+      previous.role === "แอดมิน" && previous.active && !active;
+    if (isRemovingActiveAdmin && activeAdminCountAfterUpdate === 0) {
+      showNotice(lastAdminGuardrailMessage, "error");
+      return;
+    }
+    if (previous.username === user?.username) return;
+    setUsers(usersAfterUpdate);
+    recordUserActivity(
+      `${active ? "เปิดใช้งาน" : "ระงับ"}บัญชีผู้ใช้ ${account.username}`,
+    );
+    showNotice(
+      `${active ? "เปิดใช้งาน" : "ระงับ"}บัญชี ${account.displayName} เรียบร้อยแล้ว`,
+    );
+  };
+
+  const resetManagedPassword = (account: UserAccount) => {
+    try {
+      window.localStorage.setItem(
+        `budgetflow.password.${account.username}`,
+        account.username,
+      );
+    } catch {
+      showNotice("รีเซ็ตรหัสผ่านไม่ได้ กรุณาตรวจสอบการตั้งค่าเบราว์เซอร์");
+      return;
+    }
+    recordUserActivity(`รีเซ็ตรหัสผ่านบัญชี ${account.username}`);
+    showNotice(
+      `รีเซ็ตรหัสผ่าน ${account.displayName} แล้ว (รหัสผ่านชั่วคราวคือชื่อผู้ใช้)`,
+    );
   };
 
   const notifyRequestedDateError = () => {
@@ -1034,6 +2805,21 @@ function App() {
       showNotice("บทบาทของคุณไม่มีสิทธิ์สร้างคำขอ");
       return;
     }
+    const roleBudget = roleRequestLimits[user.role];
+    const roleBudgetUsed = requests
+      .filter(
+        (request) =>
+          request.requesterRole === user.role &&
+          request.requesterUsername === user.username &&
+          request.status !== "ไม่อนุมัติ",
+      )
+      .reduce((total, request) => total + request.amount, 0);
+    if (roleBudgetUsed + Number(form.amount) > roleBudget) {
+      showNotice(
+        `งบประมาณของบทบาท${user.role}เกินวงเงิน ฿${money(roleBudget)} (ใช้ไปแล้ว ฿${money(roleBudgetUsed)})`,
+      );
+      return;
+    }
     const dateError = getRequestedDateError(
       form.reimbursementType,
       form.requestedDate,
@@ -1043,6 +2829,24 @@ function App() {
       showNotice(dateError);
       return;
     }
+    if (
+      selectedFiscalYear.status === "ปิดแล้ว" ||
+      fiscalYears.some(
+        (year) =>
+          year.status === "ปิดแล้ว" &&
+          isDateInFiscalYear(form.requestedDate, year),
+      )
+    ) {
+      showNotice("รอบปีงบประมาณที่ปิดแล้วไม่สามารถสร้างคำขอใหม่ได้", "error");
+      return;
+    }
+    const activeFiscalProjects = projects.filter(
+      (project) => project.fiscalYearId === selectedFiscalYear.id,
+    );
+    const activeFiscalRequests = getRequestsInFiscalYear(
+      requests,
+      selectedFiscalYear,
+    );
     const projectName = form.projectName.trim();
     if (!projectName) {
       showNotice("กรุณาระบุชื่อโครงการ");
@@ -1055,12 +2859,19 @@ function App() {
       showNotice("กรุณาระบุหมวดค่าใช้จ่าย");
       return;
     }
-    const categoryBudget = getDepartmentCategoryBudget(
+    const departmentBudget = getDepartmentTotalBudget(
       user.department,
-      form.category,
-      projects,
-      requests,
+      activeFiscalProjects,
+      activeFiscalRequests,
     );
+    const categoryBudget = form.isOtherCategory
+      ? departmentBudget
+      : getDepartmentCategoryBudget(
+          user.department,
+          form.category,
+          activeFiscalProjects,
+          activeFiscalRequests,
+        );
     if (Number(form.amount) > categoryBudget.remaining) {
       showNotice(
         `วงเงินคงเหลือในหมวดนี้ไม่เพียงพอ (คงเหลือ ฿${money(categoryBudget.remaining)})`,
@@ -1069,16 +2880,23 @@ function App() {
     }
     let remainingToAllocate = Number(form.amount);
     const budgetAllocations: ProjectBudgetAllocation[] = [];
-    for (const project of projects.filter(
+    for (const project of activeFiscalProjects.filter(
       (item) => item.department === user.department,
     )) {
-      for (const category of project.categories.filter(
-        (item) => item.name === form.category,
-      )) {
+      const categoriesToAllocate = form.isOtherCategory
+        ? project.categories
+        : project.categories.filter(
+            (item) => item.name === form.category,
+          );
+      for (const category of categoriesToAllocate) {
         const available = Math.max(
           0,
           category.amount -
-            getCommittedProjectCategoryAmount(project, category, requests),
+          getCommittedProjectCategoryAmount(
+            project,
+            category,
+            activeFiscalRequests,
+          ),
         );
         const allocationAmount = Math.min(remainingToAllocate, available);
         if (allocationAmount > 0) {
@@ -1091,8 +2909,7 @@ function App() {
         }
       }
     }
-    const requesterRole: UserRole =
-      user.role === "แอดมิน" ? "พนักงาน" : user.role;
+    const requesterRole: UserRole = user.role;
     const approvalPath = getApprovalPath(
       Number(form.amount),
       approvalLimits,
@@ -1120,6 +2937,7 @@ function App() {
       requesterUsername: user.username,
       approvalStage: approvalPath[0],
       approvalPath,
+      approvalHistory: [],
       requestedDate: form.requestedDate || undefined,
       urgency: form.urgency,
       urgencyReason:
@@ -1129,6 +2947,7 @@ function App() {
       reimbursementType: form.reimbursementType,
       projectId: undefined,
       projectName,
+      fiscalYearId: selectedFiscalYear.id,
       attachments: form.attachments,
     };
     setRequests((current) => [request, ...current]);
@@ -1179,6 +2998,11 @@ function App() {
       showNotice("บทบาทของคุณไม่มีสิทธิ์พิจารณาคำขอ");
       return;
     }
+    if (isRequestReadOnly(requestToDecide)) {
+      setModal(null);
+      showNotice("คำขอในปีงบประมาณที่ปิดแล้วเป็นข้อมูลอ่านอย่างเดียว", "error");
+      return;
+    }
 
     const nextStage =
       modal === "approve" ? approvalPath[currentStageIndex + 1] : undefined;
@@ -1188,6 +3012,19 @@ function App() {
           ? "รออนุมัติ"
           : "อนุมัติแล้ว"
         : "ไม่อนุมัติ";
+    const approvalHistoryEntry: ApprovalHistoryEntry = {
+      stage: requestToDecide.approvalStage as ApprovalRole,
+      reviewerRole: user.role,
+      reviewerName: user.displayName,
+      decision: modal === "approve" ? "อนุมัติ" : "ไม่อนุมัติ",
+      decidedAt: new Intl.DateTimeFormat("th-TH", {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(new Date()),
+      note:
+        decisionNote.trim() ||
+        (modal === "approve" ? "อนุมัติตามขั้นตอน" : "ไม่อนุมัติตามขั้นตอน"),
+    };
 
     setRequests((current) =>
       current.map((request) =>
@@ -1199,6 +3036,10 @@ function App() {
                 nextStatus === "ไม่อนุมัติ"
                   ? requestToDecide.approvalStage
                   : nextStage,
+              approvalHistory: [
+                ...(request.approvalHistory ?? []),
+                approvalHistoryEntry,
+              ],
             }
           : request,
       ),
@@ -1211,13 +3052,11 @@ function App() {
         ? "บันทึกผลไม่อนุมัติเรียบร้อยแล้ว"
         : nextStage
           ? `อนุมัติแล้วและส่งต่อไปยัง${getApprovalStageLabel(nextStage)}`
-          : requestToDecide.approvalStage === "ฝ่ายการเงิน"
-            ? "ตรวจสอบและยืนยันการจ่ายเงินเรียบร้อยแล้ว"
-            : "บันทึกผลอนุมัติขั้นสุดท้ายเรียบร้อยแล้ว",
+          : "บันทึกผลอนุมัติขั้นสุดท้ายเรียบร้อยแล้ว",
     );
   };
 
-  const exportCsv = () => {
+  const exportCsv = (sourceRequests: BudgetRequest[] = filteredRequests) => {
     const rows = [
       [
         "เลขที่คำขอ",
@@ -1234,7 +3073,7 @@ function App() {
         "หลักฐาน",
         "สถานะ",
       ],
-      ...filteredRequests.map((request) => [
+      ...sourceRequests.map((request) => [
         request.id,
         request.title,
         request.department,
@@ -1251,28 +3090,33 @@ function App() {
         request.status,
       ]),
     ];
-    const csv = `\uFEFF${rows
-      .map((row) =>
-        row.map((cell) => `"${cell.replaceAll('"', '""')}"`).join(","),
-      )
-      .join("\r\n")}`;
-    const url = URL.createObjectURL(
-      new Blob([csv], { type: "text/csv;charset=utf-8" }),
-    );
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "budget-report-2569.csv";
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadCsvFile(rows, "budget-report-2569.csv");
     showNotice("ส่งออกรายงานเรียบร้อยแล้ว");
+  };
+
+  const exportBudgetReportCsv = (rows: string[][], filename: string) => {
+    downloadCsvFile(rows, filename);
+    showNotice("ส่งออกรายงานงบประมาณเรียบร้อยแล้ว");
   };
 
   const title = pageTitles[page];
 
   if (!user) {
-    return <LoginScreen onLogin={setUser} />;
+    return (
+      <LoginScreen
+        users={users}
+        onLogin={(session) => {
+          setUser(session);
+          setUsers((current) =>
+            current.map((account) =>
+              account.username === session.username
+                ? { ...account, lastActive: formatActivityDate(new Date()) }
+                : account,
+            ),
+          );
+        }}
+      />
+    );
   }
 
   return (
@@ -1308,7 +3152,7 @@ function App() {
 
         <div className="sidebar-year">
           <span>ปีงบประมาณ</span>
-          <button>2569</button>
+          <button>{selectedFiscalYear.name.replace("ปีงบ ", "")}</button>
         </div>
 
         <nav className="side-nav" aria-label="เมนูหลัก">
@@ -1331,7 +3175,12 @@ function App() {
                     {"badge" in item && item.badge ? (
                       <span className="nav-badge">
                         {id === "approvals"
-                          ? pendingForRole(roleRequests, user.role).length
+                          ? pendingForRole(
+                              roleRequests.filter(
+                                (request) => !isRequestReadOnly(request),
+                              ),
+                              user.role,
+                            ).length
                           : item.badge}
                       </span>
                     ) : null}
@@ -1390,7 +3239,9 @@ function App() {
           </div>
         </header>
 
-        <div className="page-content">
+        <div
+          className={`page-content ${page === "users" ? "admin-users-page" : ""}`}
+        >
           <div className="page-heading">
             <div>
               {page === "details" && (
@@ -1412,14 +3263,41 @@ function App() {
                   : title.subtitle}
               </p>
             </div>
-            {page !== "create" && page !== "details" && (
+            {page !== "create" &&
+              page !== "details" &&
+              page !== "users" && (
               <div className="heading-actions">
+                {page === "overview" && (
+                  <label className="fiscal-year-selector">
+                    <span>ปีงบประมาณ</span>
+                    <select
+                      value={selectedFiscalYear.id}
+                      onChange={(event) =>
+                        setSelectedFiscalYearId(event.target.value)
+                      }
+                    >
+                      {fiscalYears.map((year) => (
+                        <option key={year.id} value={year.id}>
+                          {year.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 {page === "reports" && (
-                  <button className="button button-outline" onClick={exportCsv}>
+                  <button
+                    className="button button-outline"
+                    onClick={() => exportCsv()}
+                  >
                     <Download size={16} /> ส่งออก CSV
                   </button>
                 )}
                 {page !== "reports" &&
+                  page !== "history" &&
+                  page !== "approvals" &&
+                  page !== "budgets" &&
+                  page !== "fiscal-settings" &&
+                  page !== "budget-report" &&
                   roleAccess[user.role].includes("create") && (
                     <button
                       className="button button-primary"
@@ -1433,8 +3311,15 @@ function App() {
           </div>
 
           {notice && (
-            <div className="toast" role="status">
-              <CircleCheck size={18} />
+            <div
+              className={`toast ${noticeIsError ? "toast-error" : ""}`}
+              role={noticeIsError ? "alert" : "status"}
+            >
+              {noticeIsError ? (
+                <CircleAlert size={18} />
+              ) : (
+                <CircleCheck size={18} />
+              )}
               {notice}
               <button aria-label="ปิด" onClick={() => setNotice("")}>
                 <X size={16} />
@@ -1446,27 +3331,42 @@ function App() {
             <Overview
               myRequests={myRequests}
               role={user.role}
+              department={user.department}
+              projects={projects.filter(
+                (project) =>
+                  project.department === user.department &&
+                  project.fiscalYearId === selectedFiscalYear.id,
+              )}
+              requests={fiscalYearRequests}
               onOpen={openDetails}
               onNavigate={navigate}
             />
           )}
-          {page === "create" && (
-            <CreateRequest
-              form={form}
-              department={user.department}
-              projects={projects.filter(
-                (project) => project.department === user.department,
-              )}
-              requests={requests}
-              approvalLimits={approvalLimits}
-              requesterRole={user.role === "แอดมิน" ? "พนักงาน" : user.role}
-              dateBounds={requestDateBounds}
-              setForm={setForm}
-              onSubmit={submitRequest}
-              onDateInvalid={notifyRequestedDateError}
-              onCancel={() => navigate("mine")}
-            />
-          )}
+          {page === "create" &&
+            (selectedFiscalYear.status === "ปิดแล้ว" ? (
+              <section className="panel data-panel">
+                <EmptyState text={`${selectedFiscalYear.name} ปิดแล้ว ไม่สามารถสร้างคำขอใหม่ในรอบนี้ได้`} />
+              </section>
+            ) : (
+              <CreateRequest
+                form={form}
+                department={user.department}
+                projects={projects.filter(
+                  (project) =>
+                    project.department === user.department &&
+                    project.fiscalYearId === selectedFiscalYear.id,
+                )}
+                requests={fiscalYearRequests}
+                approvalLimits={approvalLimits}
+                requesterRole={user.role}
+                roleBudgetLimit={roleRequestLimits[user.role]}
+                dateBounds={requestDateBounds}
+                setForm={setForm}
+                onSubmit={submitRequest}
+                onDateInvalid={notifyRequestedDateError}
+                onCancel={() => navigate("mine")}
+              />
+            ))}
           {page === "mine" && (
             <RequestList
               requests={filteredMyRequests}
@@ -1478,65 +3378,147 @@ function App() {
             />
           )}
           {page === "approvals" && (
-            <ApprovalQueue
-              requests={filteredRequests}
-              role={user.role}
-              onOpen={openDetails}
-              onReview={(request) => {
-                setSelectedRequestId(request.id);
-                setReturnPage("approvals");
-                setPage("details");
-              }}
-            />
+            <>
+              <ApprovalQueue
+                requests={filteredRequests.filter(
+                  (request) => !isRequestReadOnly(request),
+                )}
+                role={user.role}
+                onOpen={openDetails}
+                onReview={(request) => {
+                  setSelectedRequestId(request.id);
+                  setReturnPage("approvals");
+                  setPage("details");
+                }}
+              />
+            </>
           )}
           {page === "budgets" && (
             <Budgets
-              department={user.department}
-              projects={projects.filter(
-                (project) => project.department === user.department,
-              )}
-              requests={requests}
-              canManage={user.role === "ฝ่ายการเงิน" || user.role === "แอดมิน"}
+              department={
+                user.role === "ฝ่ายการเงิน"
+                  ? "ทุกหน่วยงาน"
+                  : user.department
+              }
+              projects={
+                user.role === "ฝ่ายการเงิน"
+                  ? fiscalYearProjects
+                  : projects.filter(
+                      (project) =>
+                        project.department === user.department &&
+                        project.fiscalYearId === selectedFiscalYear.id,
+                    )
+              }
+              requests={fiscalYearRequests}
+              fiscalYears={fiscalYears}
+              selectedFiscalYearId={selectedFiscalYear.id}
+              canManage={user.role === "แอดมิน"}
               onCreateProject={(project) =>
                 setProjects((current) => [...current, project])
               }
             />
           )}
+          {page === "fiscal-settings" && (
+            <FiscalYearSettings
+              fiscalYears={fiscalYears}
+              onSave={(fiscalYear) => {
+                setFiscalYears((current) => {
+                  const exists = current.some(
+                    (year) => year.id === fiscalYear.id,
+                  );
+                  return exists
+                    ? current.map((year) =>
+                        year.id === fiscalYear.id ? fiscalYear : year,
+                      )
+                    : [...current, fiscalYear];
+                });
+                showNotice("บันทึกรอบปีงบประมาณเรียบร้อยแล้ว");
+              }}
+              onReopen={reopenFiscalYear}
+              selectedFiscalYearId={selectedFiscalYear.id}
+              onSelectFiscalYear={setSelectedFiscalYearId}
+              projects={projects}
+              requests={requests}
+              closingRecords={budgetClosingRecords}
+              currentUserName={user.displayName}
+              canClose={user.role === "ฝ่ายการเงิน"}
+              onCloseFiscalYear={closeFiscalYear}
+            />
+          )}
+          {page === "budget-report" && (
+            <BudgetReport
+              fiscalYears={fiscalYears}
+              selectedFiscalYearId={selectedFiscalYear.id}
+              onSelectFiscalYear={setSelectedFiscalYearId}
+              projects={projects}
+              requests={requests}
+              closingRecords={budgetClosingRecords}
+              onExportCsv={exportBudgetReportCsv}
+              onPrint={() => window.print()}
+            />
+          )}
           {page === "history" && (
             <HistoryPage
-              requests={filteredRequests.filter(
-                (request) => request.status !== "รออนุมัติ",
-              )}
+              requests={historyRequests}
+              auditEvents={auditEvents}
               statusFilter={statusFilter}
               setStatusFilter={setStatusFilter}
               onOpen={openDetails}
-              onExport={exportCsv}
+              onExport={() => exportCsv(historyRequests)}
             />
           )}
           {page === "reports" && (
             <Reports
               requests={filteredRequests}
-              onExport={exportCsv}
+              onExport={() => exportCsv()}
               onOpen={openDetails}
             />
           )}
           {page === "settings" && (
             <SettingsPage
               approvalLimits={approvalLimits}
+              roleRequestLimits={roleRequestLimits}
               onSaveApprovalLimits={(limits) => {
                 setApprovalLimits(limits);
                 showNotice("บันทึกช่วงวงเงินอนุมัติเรียบร้อยแล้ว");
               }}
+              onSaveRoleRequestLimits={(limits) => {
+                setRoleRequestLimits(limits);
+                showNotice("บันทึกงบประมาณแยกตามบทบาทเรียบร้อยแล้ว");
+              }}
+            />
+          )}
+          {page === "users" && (
+            <UserManagementPage
+              accounts={users}
+              currentUser={user}
+              requests={requests}
+              auditEvents={auditEvents}
+              onNavigate={navigate}
+              onOpenRequest={openDetails}
+              onAddUser={addManagedUser}
+              onUpdateUser={updateManagedUser}
+              onSetUserActive={setManagedUserActive}
+              onResetPassword={resetManagedPassword}
             />
           )}
           {page === "details" && selectedRequest && (
             <RequestDetails
               request={selectedRequest}
               approvalLimits={approvalLimits}
+              projects={fiscalYearProjects}
+              requests={fiscalYearRequests}
+              fiscalYearName={
+                fiscalYears.find(
+                  (year) => year.id === selectedRequest.fiscalYearId,
+                )?.name ?? defaultFiscalYear.name
+              }
+              isReadOnly={isRequestReadOnly(selectedRequest)}
               onApprove={() => setModal("approve")}
               onReject={() => setModal("reject")}
               canDecide={
                 canDecide(user.role) &&
+                !isRequestReadOnly(selectedRequest) &&
                 selectedRequest.status === "รออนุมัติ" &&
                 selectedRequest.requesterUsername !== user.username &&
                 (user.role === "แอดมิน" ||
@@ -1574,14 +3556,41 @@ function App() {
 function Overview({
   myRequests,
   role,
+  department,
+  projects,
+  requests,
   onOpen,
   onNavigate,
 }: {
   myRequests: BudgetRequest[];
   role: UserRole;
+  department: string;
+  projects: BudgetProject[];
+  requests: BudgetRequest[];
   onOpen: (request: BudgetRequest) => void;
   onNavigate: (page: Page) => void;
 }) {
+  const totalBudget = projects.reduce(
+    (total, project) =>
+      total +
+      project.categories.reduce(
+        (projectTotal, category) => projectTotal + category.amount,
+        0,
+      ),
+    0,
+  );
+  const committedBudget = projects.reduce(
+    (total, project) =>
+      total +
+      project.categories.reduce(
+        (projectTotal, category) =>
+          projectTotal +
+          getCommittedProjectCategoryAmount(project, category, requests),
+        0,
+      ),
+    0,
+  );
+  const remainingBudget = Math.max(0, totalBudget - committedBudget);
   const pendingCount = myRequests.filter(
     (request) => request.status === "รออนุมัติ",
   ).length;
@@ -1596,6 +3605,35 @@ function Overview({
   ).length;
   return (
     <>
+      <section className="stats-grid">
+        <StatCard
+          label="วงเงินงบประมาณ"
+          value={`฿${money(totalBudget)}`}
+          note={`งบประมาณของ${department}`}
+          icon={<Wallet size={20} />}
+        />
+        <StatCard
+          label="ใช้/ผูกพัน"
+          value={`฿${money(committedBudget)}`}
+          note={`${totalBudget > 0 ? Math.round((committedBudget / totalBudget) * 100) : 0}% ของงบทั้งหมด`}
+          icon={<ChartNoAxesColumnIncreasing size={20} />}
+          tone="orange"
+        />
+        <StatCard
+          label="งบประมาณคงเหลือ"
+          value={`฿${money(remainingBudget)}`}
+          note="ยอดที่ยังนำไปใช้ได้"
+          icon={<CircleCheck size={20} />}
+          tone="green"
+        />
+        <StatCard
+          label="โครงการ"
+          value={String(projects.length)}
+          note="โครงการที่อยู่ในแผนก"
+          icon={<Building2 size={20} />}
+          tone="purple"
+        />
+      </section>
       <section className="overview-grid second-row">
         <article className="panel requests-panel">
           <div className="panel-heading">
@@ -1656,6 +3694,7 @@ function CreateRequest({
   requests,
   approvalLimits,
   requesterRole,
+  roleBudgetLimit,
   dateBounds,
   setForm,
   onSubmit,
@@ -1668,6 +3707,7 @@ function CreateRequest({
   requests: BudgetRequest[];
   approvalLimits: ApprovalLimits;
   requesterRole: UserRole;
+  roleBudgetLimit: number;
   dateBounds: { today: string; yesterday: string };
   setForm: (form: RequestForm) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
@@ -1699,6 +3739,23 @@ function CreateRequest({
           Math.round((categoryCommitted / selectedCategory.amount) * 100),
         )
       : 0;
+  const departmentBudget = getDepartmentTotalBudget(
+    department,
+    projects,
+    requests,
+  );
+  const roleBudgetUsed = requests
+    .filter(
+      (request) =>
+        request.requesterRole === requesterRole &&
+        request.status !== "ไม่อนุมัติ",
+    )
+    .reduce((total, request) => total + request.amount, 0);
+  const roleBudgetRemaining = Math.max(
+    0,
+    roleBudgetLimit - roleBudgetUsed,
+  );
+  const otherCategoryRemaining = departmentBudget.remaining;
   const approvalPath =
     Number(form.amount) > 0
       ? getApprovalPath(Number(form.amount), approvalLimits, requesterRole)
@@ -1798,37 +3855,25 @@ function CreateRequest({
               </select>
             </label>
             {form.isOtherCategory && (
-              <>
-                <label className="field">
-                  <span>
-                    ระบุหมวดค่าใช้จ่าย <i>*</i>
-                  </span>
-                  <input
-                    required
-                    value={form.customCategory}
-                    onChange={(event) =>
-                      update("customCategory", event.target.value)
-                    }
-                    placeholder="พิมพ์ชื่อหมวดค่าใช้จ่าย"
-                  />
-                </label>
-                <label className="field">
-                  <span>
-                    เลือกหมวดค่าใช้จ่าย <i>*</i>
-                  </span>
-                  <select
-                    required
-                    value={form.category}
-                    onChange={(event) => update("category", event.target.value)}
-                  >
-                    {availableCategories.map((category) => (
-                      <option key={category.id} value={category.name}>
-                        {category.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </>
+              <label className="field full-field">
+                <span>
+                  ระบุหมวดค่าใช้จ่าย <i>*</i>
+                </span>
+                <input
+                  required
+                  value={form.customCategory}
+                  onChange={(event) =>
+                    update("customCategory", event.target.value)
+                  }
+                  placeholder="พิมพ์ชื่อหมวดค่าใช้จ่าย"
+                />
+                {selectedCategory && (
+                  <small className="date-hint">
+                    ใช้วงเงินคงเหลือรวมของแผนก ฿
+                    {money(otherCategoryRemaining)}
+                  </small>
+                )}
+              </label>
             )}
             <fieldset className="urgency-field full-field reimbursement-field">
               <legend>ประเภทการเบิก</legend>
@@ -1866,9 +3911,7 @@ function CreateRequest({
                 <span>บาท</span>
               </div>
               <small className="date-hint">
-                {selectedCategory
-                  ? `หมวดนี้มีวงเงิน ฿${money(selectedCategory.amount)} คงเหลือ ฿${money(categoryRemaining)}`
-                  : "เลือกหมวดค่าใช้จ่ายเพื่อดูวงเงิน"}
+                {`งบประมาณ${requesterRole} คงเหลือ ฿${money(roleBudgetRemaining)} · หมวดนี้คงเหลือ ฿${money(categoryRemaining)}`}
               </small>
             </label>
             <label className="field">
@@ -2044,12 +4087,14 @@ function CreateRequest({
             <Wallet size={20} />
           </div>
           <strong className="available-amount">
-          ฿{money(categoryRemaining)}
+            ฿{money(form.isOtherCategory ? otherCategoryRemaining : categoryRemaining)}
           </strong>
           <span className="available-caption">
-            {selectedCategory
-              ? `คงเหลือในหมวด ${selectedCategory.name} จาก ฿${money(selectedCategory.amount)}`
-            : "เลือกหมวดค่าใช้จ่ายเพื่อดูวงเงิน"}
+            {form.isOtherCategory
+              ? `วงเงินคงเหลือรวมของแผนก ${department}`
+              : selectedCategory
+              ? `${form.isOtherCategory ? "วงเงินต้นทาง" : "คงเหลือในหมวด"} ${selectedCategory.name} จาก ฿${money(selectedCategory.amount)}`
+              : "เลือกหมวดค่าใช้จ่ายเพื่อดูวงเงิน"}
           </span>
           <div className="progress-track">
             <span style={{ width: `${categoryProgress}%` }} />
@@ -2126,6 +4171,17 @@ function RequestList({
   title: string;
   description: string;
 }) {
+  const [currentPage, setCurrentPage] = useState(1);
+  const totalPages = Math.max(1, Math.ceil(requests.length / REQUESTS_PER_PAGE));
+  const visibleRequests = requests.slice(
+    (currentPage - 1) * REQUESTS_PER_PAGE,
+    currentPage * REQUESTS_PER_PAGE,
+  );
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [requests.length, statusFilter]);
+
   return (
     <section className="panel data-panel">
       <div className="panel-heading table-panel-heading">
@@ -2138,8 +4194,17 @@ function RequestList({
         statusFilter={statusFilter}
         setStatusFilter={setStatusFilter}
       />
-      <RequestTable requests={requests} onOpen={onOpen} />
-      <TableFooter count={requests.length} />
+      <RequestTable
+        requests={visibleRequests}
+        onOpen={onOpen}
+        showApprovalHistory
+      />
+      <TableFooter
+        count={requests.length}
+        currentPage={currentPage}
+        totalPages={totalPages}
+        onPageChange={setCurrentPage}
+      />
     </section>
   );
 }
@@ -2177,10 +4242,12 @@ function RequestTable({
   requests,
   onOpen,
   compact = false,
+  showApprovalHistory = false,
 }: {
   requests: BudgetRequest[];
   onOpen: (request: BudgetRequest) => void;
   compact?: boolean;
+  showApprovalHistory?: boolean;
 }) {
   if (!requests.length) return <EmptyState text="ไม่พบรายการคำขอ" />;
   return (
@@ -2224,6 +4291,12 @@ function RequestTable({
                     ขั้น{getApprovalStageLabel(request.approvalStage)}
                   </small>
                 )}
+                {showApprovalHistory && request.approvalHistory?.length ? (
+                  <small className="table-subtext">
+                    ล่าสุด: {request.approvalHistory.at(-1)?.reviewerName} ·{" "}
+                    {request.approvalHistory.at(-1)?.decidedAt}
+                  </small>
+                ) : null}
               </td>
               <td>
                 <button
@@ -2242,19 +4315,52 @@ function RequestTable({
   );
 }
 
-function TableFooter({ count }: { count: number }) {
+const REQUESTS_PER_PAGE = 10;
+
+function TableFooter({
+  count,
+  currentPage,
+  totalPages,
+  onPageChange,
+}: {
+  count: number;
+  currentPage: number;
+  totalPages: number;
+  onPageChange: (page: number) => void;
+}) {
   return (
     <div className="table-footer">
       <span>
         แสดง <strong>{count}</strong> รายการ
       </span>
       <div className="pagination">
-        <button disabled aria-label="หน้าก่อนหน้า">
+        <button
+          type="button"
+          disabled={currentPage === 1}
+          aria-label="หน้าก่อนหน้า"
+          onClick={() => onPageChange(Math.max(1, currentPage - 1))}
+        >
           <ChevronRight className="rotate-left" size={16} />
         </button>
-        <button className="current-page">1</button>
-        <button disabled>2</button>
-        <button disabled aria-label="หน้าถัดไป">
+        {Array.from({ length: totalPages }, (_, index) => index + 1).map(
+          (page) => (
+            <button
+              type="button"
+              key={page}
+              className={page === currentPage ? "current-page" : ""}
+              aria-current={page === currentPage ? "page" : undefined}
+              onClick={() => onPageChange(page)}
+            >
+              {page}
+            </button>
+          ),
+        )}
+        <button
+          type="button"
+          disabled={currentPage === totalPages}
+          aria-label="หน้าถัดไป"
+          onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
+        >
           <ChevronRight size={16} />
         </button>
       </div>
@@ -2282,7 +4388,7 @@ function ApprovalQueue({
         : role === "คณะกรรมการบริหาร"
           ? "คำขอที่เสนอเพื่อพิจารณาในระดับคณะกรรมการ"
           : role === "ฝ่ายการเงิน"
-            ? "คำขอที่รอการตรวจสอบและจ่ายเงิน"
+              ? "คำขอที่ผ่านขั้นก่อนหน้าและรอฝ่ายการเงินพิจารณา"
             : "คำขอที่รอพิจารณาในทุกขั้นตอน";
   return (
     <>
@@ -2368,28 +4474,1078 @@ function ApprovalQueue({
   );
 }
 
+function FiscalYearSettings({
+  fiscalYears,
+  onSave,
+  onReopen,
+  selectedFiscalYearId,
+  onSelectFiscalYear,
+  projects,
+  requests,
+  closingRecords,
+  currentUserName,
+  canClose,
+  onCloseFiscalYear,
+}: {
+  fiscalYears: FiscalYear[];
+  onSave: (fiscalYear: FiscalYear) => void;
+  onReopen: (fiscalYearId: string) => void;
+  selectedFiscalYearId: string;
+  onSelectFiscalYear: (id: string) => void;
+  projects: BudgetProject[];
+  requests: BudgetRequest[];
+  closingRecords: BudgetClosingRecord[];
+  currentUserName: string;
+  canClose: boolean;
+  onCloseFiscalYear: (
+    fiscalYearId: string,
+    records: BudgetClosingRecord[],
+  ) => void;
+}) {
+  const [activeSection, setActiveSection] = useState<"settings" | "closing">(
+    "settings",
+  );
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [error, setError] = useState("");
+
+  const resetForm = () => {
+    setEditingId(null);
+    setName("");
+    setStartDate("");
+    setEndDate("");
+    setError("");
+  };
+
+  const editFiscalYear = (fiscalYear: FiscalYear) => {
+    if (fiscalYear.status === "ปิดแล้ว") return;
+    setEditingId(fiscalYear.id);
+    setName(fiscalYear.name);
+    setStartDate(fiscalYear.startDate);
+    setEndDate(fiscalYear.endDate);
+    setError("");
+  };
+
+  const saveFiscalYear = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const parsedStart = new Date(`${startDate}T00:00:00`);
+    const parsedEnd = new Date(`${endDate}T00:00:00`);
+    if (
+      !name.trim() ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(startDate) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(endDate) ||
+      Number.isNaN(parsedStart.getTime()) ||
+      Number.isNaN(parsedEnd.getTime()) ||
+      formatLocalDateInputValue(parsedStart) !== startDate ||
+      formatLocalDateInputValue(parsedEnd) !== endDate
+    ) {
+      setError("กรุณาระบุชื่อและวันที่เริ่มต้น/สิ้นสุดให้ถูกต้อง");
+      return;
+    }
+    if (endDate <= startDate) {
+      setError("วันสิ้นสุดต้องอยู่หลังวันเริ่มต้น");
+      return;
+    }
+    const overlaps = fiscalYears.some(
+      (year) =>
+        year.id !== editingId &&
+        startDate <= year.endDate &&
+        endDate >= year.startDate,
+    );
+    if (overlaps) {
+      setError("ช่วงวันที่นี้ซ้อนทับกับรอบปีงบประมาณอื่น");
+      return;
+    }
+
+    onSave({
+      id: editingId ?? `fiscal-year-${Date.now()}`,
+      name: name.trim(),
+      startDate,
+      endDate,
+      status: "เปิด",
+    });
+    resetForm();
+  };
+
+  const formatFiscalDate = (date: string) =>
+    new Intl.DateTimeFormat("th-TH", { dateStyle: "medium" }).format(
+      new Date(`${date}T00:00:00`),
+    );
+
+  return (
+    <>
+      {canClose && (
+        <div
+          className="fiscal-settings-tabs"
+          role="tablist"
+          aria-label="จัดการรอบปีงบประมาณ"
+        >
+          <button
+            className={activeSection === "settings" ? "active" : ""}
+            type="button"
+            role="tab"
+            aria-selected={activeSection === "settings"}
+            onClick={() => setActiveSection("settings")}
+          >
+            ตั้งค่ารอบปีงบประมาณ
+          </button>
+          <button
+            className={activeSection === "closing" ? "active" : ""}
+            type="button"
+            role="tab"
+            aria-selected={activeSection === "closing"}
+            onClick={() => setActiveSection("closing")}
+          >
+            ปิดงบประมาณ
+          </button>
+        </div>
+      )}
+      {!canClose || activeSection === "settings" ? (
+      <>
+      <form
+        className="panel data-panel project-create-form"
+        onSubmit={saveFiscalYear}
+      >
+        <div className="panel-heading">
+          <div>
+            <h2>{editingId ? "แก้ไขรอบปีงบประมาณ" : "เพิ่มรอบปีงบประมาณ"}</h2>
+            <p>กำหนดช่วงวันที่ได้อย่างอิสระ และไม่ให้ซ้อนกับรอบอื่น</p>
+          </div>
+        </div>
+        <div className="fiscal-year-form-grid">
+          <label className="field">
+            <span>ชื่อรอบปีงบประมาณ <i>*</i></span>
+            <input
+              required
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="เช่น ปีงบ 2570"
+            />
+          </label>
+          <label className="field">
+            <span>วันเริ่มต้น <i>*</i></span>
+            <input
+              required
+              type="date"
+              value={startDate}
+              onChange={(event) => setStartDate(event.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>วันสิ้นสุด <i>*</i></span>
+            <input
+              required
+              type="date"
+              value={endDate}
+              onChange={(event) => setEndDate(event.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>สถานะ</span>
+            <input value="เปิด" readOnly />
+          </label>
+        </div>
+        {error && (
+          <p className="settings-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="form-actions">
+          {editingId && (
+            <button
+              className="button button-outline"
+              type="button"
+              onClick={resetForm}
+            >
+              ยกเลิกการแก้ไข
+            </button>
+          )}
+          <button className="button button-primary" type="submit">
+            <Check size={16} />
+            {editingId ? "บันทึกการแก้ไข" : "เพิ่มรอบปีงบประมาณ"}
+          </button>
+        </div>
+      </form>
+      <section className="panel data-panel">
+        <div className="panel-heading table-panel-heading">
+          <div>
+            <h2>รายการรอบปีงบประมาณ</h2>
+            <p>{fiscalYears.length} รอบปีงบประมาณ</p>
+          </div>
+        </div>
+        {fiscalYears.length ? (
+          <div className="table-scroll">
+            <table className="request-table">
+              <thead>
+                <tr>
+                  <th>ชื่อรอบปี</th>
+                  <th>วันเริ่มต้น</th>
+                  <th>วันสิ้นสุด</th>
+                  <th>สถานะ</th>
+                  <th>การจัดการ</th>
+                </tr>
+              </thead>
+              <tbody>
+                {fiscalYears.map((year) => (
+                  <tr key={year.id}>
+                    <td>{year.name}</td>
+                    <td>{formatFiscalDate(year.startDate)}</td>
+                    <td>{formatFiscalDate(year.endDate)}</td>
+                    <td>
+                      <span
+                        className={`status-pill ${
+                          year.status === "เปิด" ? "is-approved" : "is-pending"
+                        }`}
+                      >
+                        {year.status}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="fiscal-year-actions">
+                        <button
+                          className="button button-outline button-small"
+                          type="button"
+                          disabled={year.status === "ปิดแล้ว"}
+                          onClick={() => editFiscalYear(year)}
+                        >
+                          <Pencil size={14} />{" "}
+                          {year.status === "ปิดแล้ว"
+                            ? "อ่านอย่างเดียว"
+                            : "แก้ไข"}
+                        </button>
+                        {year.status === "ปิดแล้ว" && (
+                          <button
+                            className="button button-primary button-small"
+                            type="button"
+                            onClick={() => onReopen(year.id)}
+                          >
+                            เปิดรอบปีอีกครั้ง
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <EmptyState text="ยังไม่มีรอบปีงบประมาณ" />
+        )}
+      </section>
+      </>
+      ) : (
+        <BudgetClosingPage
+          fiscalYears={fiscalYears}
+          selectedFiscalYearId={selectedFiscalYearId}
+          onSelectFiscalYear={onSelectFiscalYear}
+          projects={projects}
+          requests={requests}
+          closingRecords={closingRecords}
+          currentUserName={currentUserName}
+          onCloseFiscalYear={onCloseFiscalYear}
+        />
+      )}
+    </>
+  );
+}
+
+function BudgetReport({
+  fiscalYears,
+  selectedFiscalYearId,
+  onSelectFiscalYear,
+  projects,
+  requests,
+  closingRecords,
+  onExportCsv,
+  onPrint,
+}: {
+  fiscalYears: FiscalYear[];
+  selectedFiscalYearId: string;
+  onSelectFiscalYear: (id: string) => void;
+  projects: BudgetProject[];
+  requests: BudgetRequest[];
+  closingRecords: BudgetClosingRecord[];
+  onExportCsv: (rows: string[][], filename: string) => void;
+  onPrint: () => void;
+}) {
+  const [department, setDepartment] = useState("ทั้งหมด");
+  const fiscalYear =
+    fiscalYears.find((year) => year.id === selectedFiscalYearId) ??
+    fiscalYears[0] ??
+    defaultFiscalYear;
+  const departmentOptions = Array.from(
+    new Set(
+      projects
+        .filter((project) => project.fiscalYearId === fiscalYear.id)
+        .map((project) => project.department),
+    ),
+  ).sort();
+  const selectedDepartment =
+    department === "ทั้งหมด" || departmentOptions.includes(department)
+      ? department
+      : "ทั้งหมด";
+  const yearProjects = projects.filter(
+    (project) =>
+      project.fiscalYearId === fiscalYear.id &&
+      (selectedDepartment === "ทั้งหมด" ||
+        project.department === selectedDepartment),
+  );
+  const yearRequests = getRequestsInFiscalYear(requests, fiscalYear);
+  const yearClosingRecords = closingRecords.filter((record) => {
+    const project = projects.find((item) => item.id === record.projectId);
+    return (
+      record.fiscalYearId === fiscalYear.id &&
+      (selectedDepartment === "ทั้งหมด" ||
+        project?.department === selectedDepartment)
+    );
+  });
+  const reportProjects = yearProjects.map((project) => {
+    const categories = project.categories.map((category) => ({
+      category,
+      ...getBudgetReportCategoryTotals(project, category, yearRequests),
+    }));
+    const totals = categories.reduce(
+      (total, row) => ({
+        budget: total.budget + row.budget,
+        actual: total.actual + row.actual,
+        reserved: total.reserved + row.reserved,
+        remaining: total.remaining + row.remaining,
+      }),
+      { budget: 0, actual: 0, reserved: 0, remaining: 0 },
+    );
+    return { project, categories, totals };
+  });
+  const totals = reportProjects.reduce(
+    (total, row) => ({
+      budget: total.budget + row.totals.budget,
+      actual: total.actual + row.totals.actual,
+      reserved: total.reserved + row.totals.reserved,
+      remaining: total.remaining + row.totals.remaining,
+    }),
+    { budget: 0, actual: 0, reserved: 0, remaining: 0 },
+  );
+  const getUtilization = (budget: number, actual: number, reserved: number) =>
+    budget > 0
+      ? Math.round(((actual + reserved) / budget) * 100)
+      : actual + reserved > 0
+        ? Number.POSITIVE_INFINITY
+        : 0;
+  const formatUtilization = (value: number) =>
+    Number.isFinite(value) ? `${value}%` : "เกินงบ";
+  const remainingClass = (value: number) =>
+    value < 0
+      ? "budget-report-over"
+      : value === 0
+        ? "budget-report-zero"
+        : "";
+  const formatDate = (value: string) =>
+    new Intl.DateTimeFormat("th-TH", { dateStyle: "medium" }).format(
+      new Date(`${value}T00:00:00`),
+    );
+  const csvRows = [
+    [
+      "ปีงบประมาณ",
+      "โครงการ",
+      "แผนก",
+      "หมวดค่าใช้จ่าย",
+      "งบที่ตั้งไว้",
+      "ใช้จริง",
+      "สำรอง",
+      "คงเหลือ",
+      "% ใช้รวม",
+      "วิธีจัดการยอดเหลือ",
+      "หมายเหตุ",
+      "ผู้บันทึก",
+      "วันที่บันทึก",
+    ],
+    ...reportProjects.flatMap(({ project, categories, totals: projectTotals }) => [
+      ...categories.map(({ category, budget, actual, reserved, remaining }) => [
+        fiscalYear.name,
+        project.name,
+        project.department,
+        category.name,
+        String(budget),
+        String(actual),
+        String(reserved),
+        String(remaining),
+        formatUtilization(getUtilization(budget, actual, reserved)),
+        "",
+        "",
+        "",
+        "",
+      ]),
+      [
+        fiscalYear.name,
+        project.name,
+        project.department,
+        "รวมโครงการ",
+        String(projectTotals.budget),
+        String(projectTotals.actual),
+        String(projectTotals.reserved),
+        String(projectTotals.remaining),
+        formatUtilization(
+          getUtilization(
+            projectTotals.budget,
+            projectTotals.actual,
+            projectTotals.reserved,
+          ),
+        ),
+        "",
+        "",
+        "",
+        "",
+      ],
+    ]),
+    [
+      fiscalYear.name,
+      "รวมทั้งปีงบ",
+      selectedDepartment,
+      "",
+      String(totals.budget),
+      String(totals.actual),
+      String(totals.reserved),
+      String(totals.remaining),
+      formatUtilization(
+        getUtilization(totals.budget, totals.actual, totals.reserved),
+      ),
+      "",
+      "",
+      "",
+      "",
+    ],
+    ...yearClosingRecords.map((record) => [
+      fiscalYear.name,
+      record.projectName,
+      projects.find((project) => project.id === record.projectId)?.department ??
+        "",
+      "จัดการยอดเหลือ",
+      "",
+      "",
+      "",
+      String(record.remainingAmount),
+      "",
+      record.disposition,
+      record.note,
+      record.recordedBy,
+      record.recordedAt,
+    ]),
+  ];
+  const filename = `budget-report-${fiscalYear.name.replaceAll(" ", "-")}.csv`;
+
+  return (
+    <>
+      <div className="budget-report-print-heading">
+        <h1>รายงานงบประมาณ · {fiscalYear.name}</h1>
+        <p>
+          {formatDate(fiscalYear.startDate)} – {formatDate(fiscalYear.endDate)}
+          {selectedDepartment !== "ทั้งหมด" ? ` · ${selectedDepartment}` : ""}
+        </p>
+      </div>
+      <section className="panel budget-report-controls no-print">
+        <label className="field">
+          <span>ปีงบประมาณ</span>
+          <select
+            value={fiscalYear.id}
+            onChange={(event) => onSelectFiscalYear(event.target.value)}
+          >
+            {fiscalYears.map((year) => (
+              <option key={year.id} value={year.id}>
+                {year.name} · {year.status}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>แผนก</span>
+          <select
+            value={selectedDepartment}
+            onChange={(event) => setDepartment(event.target.value)}
+          >
+            <option>ทั้งหมด</option>
+            {departmentOptions.map((option) => (
+              <option key={option}>{option}</option>
+            ))}
+          </select>
+        </label>
+        <div className="budget-report-actions">
+          <button
+            className="button button-outline"
+            type="button"
+            onClick={() => onExportCsv(csvRows, filename)}
+          >
+            <Download size={16} />
+            ส่งออก CSV
+          </button>
+          <button
+            className="button button-primary"
+            type="button"
+            onClick={onPrint}
+          >
+            <Printer size={16} />
+            พิมพ์/บันทึก PDF
+          </button>
+        </div>
+      </section>
+      <section className="budget-report-summary">
+        <article className="panel">
+          <span>งบรวมทั้งปี</span>
+          <strong>฿{money(totals.budget)}</strong>
+          <small>{reportProjects.length} โครงการ</small>
+        </article>
+        <article className="panel">
+          <span>ใช้จริง</span>
+          <strong>฿{money(totals.actual)}</strong>
+          <small>{fiscalYear.name}</small>
+        </article>
+        <article className="panel">
+          <span>สำรอง</span>
+          <strong>฿{money(totals.reserved)}</strong>
+          <small>รออนุมัติ/รอจ่าย</small>
+        </article>
+        <article className="panel">
+          <span>คงเหลือ</span>
+          <strong className={remainingClass(totals.remaining)}>
+            ฿{money(totals.remaining)}
+          </strong>
+          <small>หลังหักยอดใช้จริงและสำรอง</small>
+        </article>
+      </section>
+      <section className="panel data-panel budget-report-table-panel">
+        <div className="panel-heading table-panel-heading">
+          <div>
+            <h2>{fiscalYear.name} · รายงานงบประมาณ</h2>
+            <p>
+              {formatDate(fiscalYear.startDate)} – {formatDate(fiscalYear.endDate)}
+              {selectedDepartment !== "ทั้งหมด" ? ` · ${selectedDepartment}` : ""}
+              {" · % ใช้รวมยอดใช้จริงและสำรอง"}
+            </p>
+          </div>
+        </div>
+        {reportProjects.length ? (
+          <div className="table-scroll">
+            <table className="request-table budget-report-table">
+              <thead>
+                <tr>
+                  <th>โครงการ / หมวดค่าใช้จ่าย</th>
+                  <th>แผนก</th>
+                  <th>งบที่ตั้งไว้</th>
+                  <th>ใช้จริง</th>
+                  <th>สำรอง</th>
+                  <th>คงเหลือ</th>
+                  <th>% ที่ใช้</th>
+                </tr>
+              </thead>
+              {reportProjects.map(({ project, categories, totals: projectTotals }) => (
+                <tbody key={project.id}>
+                  <tr className="budget-report-project-heading">
+                    <th colSpan={7}>
+                      {project.name} <span>· {project.department}</span>
+                    </th>
+                  </tr>
+                  {categories.map(
+                    ({ category, budget, actual, reserved, remaining }) => (
+                      <tr key={category.id}>
+                        <td>{category.name}</td>
+                        <td>{project.department}</td>
+                        <td className="amount-cell">฿{money(budget)}</td>
+                        <td>฿{money(actual)}</td>
+                        <td>฿{money(reserved)}</td>
+                        <td className={remainingClass(remaining)}>
+                          ฿{money(remaining)}
+                        </td>
+                        <td>
+                          {formatUtilization(
+                            getUtilization(budget, actual, reserved),
+                          )}
+                        </td>
+                      </tr>
+                    ),
+                  )}
+                  <tr className="budget-report-project-total">
+                    <td>รวมโครงการ</td>
+                    <td>{project.department}</td>
+                    <td>฿{money(projectTotals.budget)}</td>
+                    <td>฿{money(projectTotals.actual)}</td>
+                    <td>฿{money(projectTotals.reserved)}</td>
+                    <td className={remainingClass(projectTotals.remaining)}>
+                      ฿{money(projectTotals.remaining)}
+                    </td>
+                    <td>
+                      {formatUtilization(
+                        getUtilization(
+                          projectTotals.budget,
+                          projectTotals.actual,
+                          projectTotals.reserved,
+                        ),
+                      )}
+                    </td>
+                  </tr>
+                </tbody>
+              ))}
+              <tfoot>
+                <tr className="budget-report-grand-total">
+                  <td>รวมทั้งปีงบ · {fiscalYear.name}</td>
+                  <td>{reportProjects.length} โครงการ</td>
+                  <td>฿{money(totals.budget)}</td>
+                  <td>฿{money(totals.actual)}</td>
+                  <td>฿{money(totals.reserved)}</td>
+                  <td className={remainingClass(totals.remaining)}>
+                    ฿{money(totals.remaining)}
+                  </td>
+                  <td>
+                    {formatUtilization(
+                      getUtilization(
+                        totals.budget,
+                        totals.actual,
+                        totals.reserved,
+                      ),
+                    )}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        ) : (
+          <EmptyState text="ไม่พบโครงการในปีงบประมาณและแผนกที่เลือก" />
+        )}
+      </section>
+      <section className="panel data-panel budget-closing-summary-panel">
+        <div className="panel-heading table-panel-heading">
+          <div>
+            <h2>สรุปการจัดการยอดคงเหลือ</h2>
+            <p>{fiscalYear.name}</p>
+          </div>
+        </div>
+        {yearClosingRecords.length ? (
+          <div className="table-scroll">
+            <table className="request-table">
+              <thead>
+                <tr>
+                  <th>โครงการ</th>
+                  <th>ยอดเหลือ ณ วันปิดงบ</th>
+                  <th>การจัดการ</th>
+                  <th>หมายเหตุ</th>
+                  <th>ผู้บันทึก</th>
+                  <th>วันที่บันทึก</th>
+                </tr>
+              </thead>
+              <tbody>
+                {yearClosingRecords.map((record) => (
+                  <tr key={record.projectId}>
+                    <td>{record.projectName}</td>
+                    <td className="amount-cell">
+                      ฿{money(record.remainingAmount)}
+                    </td>
+                    <td>{record.disposition}</td>
+                    <td>{record.note || "—"}</td>
+                    <td>{record.recordedBy}</td>
+                    <td>{formatDate(record.recordedAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <EmptyState text="ยังไม่มีบันทึกการจัดการยอดคงเหลือสำหรับปีงบนี้" />
+        )}
+      </section>
+    </>
+  );
+}
+
+function BudgetClosingPage({
+  fiscalYears,
+  selectedFiscalYearId,
+  onSelectFiscalYear,
+  projects,
+  requests,
+  closingRecords,
+  currentUserName,
+  onCloseFiscalYear,
+}: {
+  fiscalYears: FiscalYear[];
+  selectedFiscalYearId: string;
+  onSelectFiscalYear: (id: string) => void;
+  projects: BudgetProject[];
+  requests: BudgetRequest[];
+  closingRecords: BudgetClosingRecord[];
+  currentUserName: string;
+  onCloseFiscalYear: (
+    fiscalYearId: string,
+    records: BudgetClosingRecord[],
+  ) => void;
+}) {
+  const [drafts, setDrafts] = useState<Record<string, BudgetClosingDraft>>({});
+  const [error, setError] = useState("");
+  const fiscalYear =
+    fiscalYears.find((year) => year.id === selectedFiscalYearId) ??
+    fiscalYears[0] ??
+    defaultFiscalYear;
+  const requestsInYear = getRequestsInFiscalYear(requests, fiscalYear);
+  const [today] = useState(() => formatLocalDateInputValue(new Date()));
+  const projectRows = projects
+    .filter((project) => project.fiscalYearId === fiscalYear.id)
+    .map((project) => {
+      const categoryTotals = project.categories.map((category) =>
+        getBudgetReportCategoryTotals(project, category, requestsInYear),
+      );
+      const totals = categoryTotals.reduce(
+        (current, row) => ({
+          budget: current.budget + row.budget,
+          actual: current.actual + row.actual,
+          reserved: current.reserved + row.reserved,
+          remaining: current.remaining + row.remaining,
+        }),
+        { budget: 0, actual: 0, reserved: 0, remaining: 0 },
+      );
+      return { project, totals };
+    });
+  const rowsRequiringManagement = projectRows.filter(
+    (row) => row.totals.remaining > 0,
+  );
+  const getDraft = (
+    projectId: string,
+    savedRecord?: BudgetClosingRecord,
+  ): BudgetClosingDraft =>
+    drafts[projectId] ?? {
+      disposition: savedRecord?.disposition ?? "คืนเข้าคลัง",
+      note: savedRecord?.note ?? "",
+      recordedBy: savedRecord?.recordedBy ?? currentUserName,
+      recordedAt: savedRecord?.recordedAt ?? today,
+    };
+  const canConfirm =
+    fiscalYear.status === "เปิด" &&
+    rowsRequiringManagement.every(({ project }) => {
+      const savedRecord = closingRecords.find(
+        (record) =>
+          record.fiscalYearId === fiscalYear.id &&
+          record.projectId === project.id,
+      );
+      const draft = getDraft(project.id, savedRecord);
+      return (
+        Boolean(draft.disposition) &&
+        Boolean(draft.recordedBy.trim()) &&
+        Boolean(draft.recordedAt) &&
+        (draft.disposition !== "อื่น ๆ" || Boolean(draft.note.trim()))
+      );
+    });
+
+  const confirmClosing = () => {
+    if (!canConfirm) {
+      setError("กรุณาเลือกวิธีจัดการยอดและกรอกข้อมูลที่จำเป็นให้ครบทุกโครงการ");
+      return;
+    }
+    const records = rowsRequiringManagement.map(({ project, totals }) => {
+      const savedRecord = closingRecords.find(
+        (record) =>
+          record.fiscalYearId === fiscalYear.id &&
+          record.projectId === project.id,
+      );
+      const draft = getDraft(project.id, savedRecord);
+      return {
+        fiscalYearId: fiscalYear.id,
+        projectId: project.id,
+        projectName: project.name,
+        remainingAmount: totals.remaining,
+        ...draft,
+      };
+    });
+    setError("");
+    onCloseFiscalYear(fiscalYear.id, records);
+  };
+
+  return (
+    <>
+      <section className="panel budget-closing-controls no-print">
+        <label className="field">
+          <span>ปีงบประมาณที่จะปิด</span>
+          <select
+            value={fiscalYear.id}
+            onChange={(event) => {
+              setError("");
+              onSelectFiscalYear(event.target.value);
+            }}
+          >
+            {fiscalYears.map((year) => (
+              <option key={year.id} value={year.id}>
+                {year.name} · {year.status}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div>
+          <strong>{fiscalYear.name}</strong>
+          <span>
+            {fiscalYear.status === "ปิดแล้ว"
+              ? "ปิดแล้ว · ข้อมูลอ่านอย่างเดียว"
+              : "เลือกวิธีจัดการยอดคงเหลือก่อนยืนยัน"}
+          </span>
+        </div>
+      </section>
+      <section className="panel data-panel budget-closing-table-panel">
+        <div className="panel-heading table-panel-heading">
+          <div>
+            <h2>สรุปยอดรายโครงการ</h2>
+            <p>
+              ยอดคงเหลือคำนวณหลังหักยอดใช้จริงและยอดสำรอง
+              {fiscalYear.status === "ปิดแล้ว" ? " · ปิดงบแล้ว" : ""}
+            </p>
+          </div>
+        </div>
+        {projectRows.length ? (
+          <div className="table-scroll">
+            <table className="request-table budget-closing-table">
+              <thead>
+                <tr>
+                  <th>โครงการ</th>
+                  <th>งบที่ตั้ง</th>
+                  <th>ใช้จริง</th>
+                  <th>สำรอง</th>
+                  <th>ยอดคงเหลือ</th>
+                  <th>การจัดการยอดเหลือ</th>
+                  <th>หมายเหตุ</th>
+                  <th>ผู้บันทึก</th>
+                  <th>วันที่บันทึก</th>
+                </tr>
+              </thead>
+              <tbody>
+                {projectRows.map(({ project, totals }) => {
+                  const savedRecord = closingRecords.find(
+                    (record) =>
+                      record.fiscalYearId === fiscalYear.id &&
+                      record.projectId === project.id,
+                  );
+                  const draft = getDraft(project.id, savedRecord);
+                  const needsManagement = totals.remaining > 0;
+                  return (
+                    <tr key={project.id}>
+                      <td>
+                        <strong className="budget-closing-project-name">
+                          {project.name}
+                        </strong>
+                        <small className="table-subtext">
+                          {project.department}
+                        </small>
+                      </td>
+                      <td className="amount-cell">฿{money(totals.budget)}</td>
+                      <td>฿{money(totals.actual)}</td>
+                      <td>฿{money(totals.reserved)}</td>
+                      <td
+                        className={
+                          totals.remaining < 0
+                            ? "budget-report-over"
+                            : totals.remaining === 0
+                              ? "budget-report-zero"
+                              : "amount-cell"
+                        }
+                      >
+                        ฿{money(totals.remaining)}
+                      </td>
+                      <td>
+                        {needsManagement && fiscalYear.status === "เปิด" ? (
+                          <label className="field budget-closing-field">
+                            <span className="sr-only">การจัดการยอดเหลือ</span>
+                            <select
+                              value={draft.disposition}
+                              onChange={(event) => {
+                                setError("");
+                                setDrafts((current) => ({
+                                  ...current,
+                                  [project.id]: {
+                                    ...draft,
+                                    disposition: event.target.value as BudgetClosingDisposition,
+                                  },
+                                }));
+                              }}
+                            >
+                              <option>คืนเข้าคลัง</option>
+                              <option>ยกไปปีถัดไป</option>
+                              <option>อื่น ๆ</option>
+                            </select>
+                          </label>
+                        ) : (
+                          savedRecord?.disposition ?? "—"
+                        )}
+                      </td>
+                      <td>
+                        {needsManagement && fiscalYear.status === "เปิด" ? (
+                          <label className="field budget-closing-field">
+                            <span className="sr-only">หมายเหตุ</span>
+                            <input
+                              value={draft.note}
+                              required={draft.disposition === "อื่น ๆ"}
+                              onChange={(event) =>
+                                setDrafts((current) => ({
+                                  ...current,
+                                  [project.id]: {
+                                    ...draft,
+                                    note: event.target.value,
+                                  },
+                                }))
+                              }
+                              placeholder={
+                                draft.disposition === "อื่น ๆ"
+                                  ? "กรอกหมายเหตุ (จำเป็น)"
+                                  : "หมายเหตุ (ถ้ามี)"
+                              }
+                            />
+                          </label>
+                        ) : (
+                          savedRecord?.note || "—"
+                        )}
+                      </td>
+                      <td>
+                        {needsManagement && fiscalYear.status === "เปิด" ? (
+                          <label className="field budget-closing-field">
+                            <span className="sr-only">ผู้บันทึก</span>
+                            <input
+                              required
+                              value={draft.recordedBy}
+                              onChange={(event) =>
+                                setDrafts((current) => ({
+                                  ...current,
+                                  [project.id]: {
+                                    ...draft,
+                                    recordedBy: event.target.value,
+                                  },
+                                }))
+                              }
+                            />
+                          </label>
+                        ) : (
+                          savedRecord?.recordedBy ?? "—"
+                        )}
+                      </td>
+                      <td>
+                        {needsManagement && fiscalYear.status === "เปิด" ? (
+                          <label className="field budget-closing-field">
+                            <span className="sr-only">วันที่บันทึก</span>
+                            <input
+                              required
+                              type="date"
+                              value={draft.recordedAt}
+                              onChange={(event) =>
+                                setDrafts((current) => ({
+                                  ...current,
+                                  [project.id]: {
+                                    ...draft,
+                                    recordedAt: event.target.value,
+                                  },
+                                }))
+                              }
+                            />
+                          </label>
+                        ) : (
+                          savedRecord?.recordedAt ?? "—"
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                {(() => {
+                  const total = projectRows.reduce(
+                    (current, row) => ({
+                      budget: current.budget + row.totals.budget,
+                      actual: current.actual + row.totals.actual,
+                      reserved: current.reserved + row.totals.reserved,
+                      remaining: current.remaining + row.totals.remaining,
+                    }),
+                    { budget: 0, actual: 0, reserved: 0, remaining: 0 },
+                  );
+                  return (
+                    <tr className="budget-report-grand-total">
+                      <td>รวมทั้งปี · {projectRows.length} โครงการ</td>
+                      <td>฿{money(total.budget)}</td>
+                      <td>฿{money(total.actual)}</td>
+                      <td>฿{money(total.reserved)}</td>
+                      <td className={total.remaining < 0
+                        ? "budget-report-over"
+                        : total.remaining === 0
+                          ? "budget-report-zero"
+                          : ""}
+                      >
+                        ฿{money(total.remaining)}
+                      </td>
+                      <td colSpan={4} />
+                    </tr>
+                  );
+                })()}
+              </tfoot>
+            </table>
+          </div>
+        ) : (
+          <EmptyState text="ยังไม่มีโครงการในปีงบประมาณที่เลือก" />
+        )}
+      </section>
+      {error && (
+        <p className="settings-error" role="alert">
+          {error}
+        </p>
+      )}
+      {fiscalYear.status === "เปิด" && (
+        <div className="budget-closing-confirm no-print">
+          <p>
+            ยอดเหลือจะไม่ถูกยกไปปีถัดไปโดยอัตโนมัติ
+            กรุณาเลือกวิธีจัดการแต่ละโครงการก่อนยืนยัน
+          </p>
+          <button
+            className="button button-danger"
+            type="button"
+            disabled={!canConfirm}
+            onClick={confirmClosing}
+          >
+            <LockKeyhole size={16} />
+            ยืนยันปิดงบประมาณ
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
 function Budgets({
   department,
   projects,
   requests,
+  fiscalYears,
+  selectedFiscalYearId,
   canManage,
   onCreateProject,
 }: {
   department: string;
   projects: BudgetProject[];
   requests: BudgetRequest[];
+  fiscalYears: FiscalYear[];
+  selectedFiscalYearId: string;
   canManage: boolean;
   onCreateProject: (project: BudgetProject) => void;
 }) {
   const [creating, setCreating] = useState(false);
   const [projectName, setProjectName] = useState("");
+  const [projectFiscalYearId, setProjectFiscalYearId] =
+    useState(selectedFiscalYearId);
   const [categoryDrafts, setCategoryDrafts] = useState([
     { name: budgetCategories[0], amount: "" },
   ]);
   const [error, setError] = useState("");
+  const selectedFiscalYear = fiscalYears.find(
+    (year) => year.id === selectedFiscalYearId,
+  );
 
   const createProject = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const projectFiscalYear = fiscalYears.find(
+      (year) => year.id === projectFiscalYearId,
+    );
+    if (!projectFiscalYear || projectFiscalYear.status === "ปิดแล้ว") {
+      setError("ปีงบประมาณที่ปิดแล้วไม่สามารถสร้างหรือแก้ไขโครงการได้");
+      return;
+    }
     const categories = categoryDrafts.map((category) => ({
       name: category.name,
       amount: Number(category.amount),
@@ -2408,6 +5564,7 @@ function Budgets({
       id: projectId,
       name: projectName.trim(),
       department,
+      fiscalYearId: projectFiscalYearId,
       categories: categories.map((category, index) => ({
         ...category,
         id: `${projectId}-category-${index + 1}`,
@@ -2426,12 +5583,19 @@ function Budgets({
         <div className="panel-heading table-panel-heading">
           <div>
             <h2>โครงการและงบประมาณ · {department}</h2>
-            <p>วงเงินแสดงตามโครงการและหมวดค่าใช้จ่ายของแผนกนี้</p>
+            <p>
+              {department === "ทุกหน่วยงาน"
+                ? "วงเงินแสดงทุกหน่วยงาน โครงการ และหมวดค่าใช้จ่าย"
+                : "วงเงินแสดงตามโครงการและหมวดค่าใช้จ่ายของแผนกนี้"}
+            </p>
           </div>
-          {canManage && (
+          {canManage && selectedFiscalYear?.status !== "ปิดแล้ว" && (
             <button
               className="button button-primary"
-              onClick={() => setCreating((value) => !value)}
+              onClick={() => {
+                setProjectFiscalYearId(selectedFiscalYearId);
+                setCreating((value) => !value);
+              }}
             >
               <Plus size={16} />
               สร้างโครงการ
@@ -2468,6 +5632,24 @@ function Budgets({
               onChange={(event) => setProjectName(event.target.value)}
               placeholder="เช่น โครงการพัฒนาระบบบริการลูกค้า"
             />
+          </label>
+          <label className="field project-name-field">
+            <span>รอบปีงบประมาณ <i>*</i></span>
+            <select
+              required
+              value={projectFiscalYearId}
+              onChange={(event) => setProjectFiscalYearId(event.target.value)}
+            >
+              {fiscalYears.map((year) => (
+                <option
+                  key={year.id}
+                  value={year.id}
+                  disabled={year.status === "ปิดแล้ว"}
+                >
+                  {year.name} · {year.status}
+                </option>
+              ))}
+            </select>
           </label>
           <div className="project-category-editor">
             <div className="project-category-heading">
@@ -2667,52 +5849,103 @@ function Budgets({
 
 function HistoryPage({
   requests,
+  auditEvents,
   statusFilter,
   setStatusFilter,
   onOpen,
   onExport,
 }: {
   requests: BudgetRequest[];
+  auditEvents: UserAuditEvent[];
   statusFilter: string;
   setStatusFilter: (value: string) => void;
   onOpen: (request: BudgetRequest) => void;
   onExport: () => void;
 }) {
+  const [currentPage, setCurrentPage] = useState(1);
+  const totalPages = Math.max(1, Math.ceil(requests.length / REQUESTS_PER_PAGE));
+  const visibleRequests = requests.slice(
+    (currentPage - 1) * REQUESTS_PER_PAGE,
+    currentPage * REQUESTS_PER_PAGE,
+  );
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [requests.length, statusFilter]);
+
   return (
-    <section className="panel data-panel">
-      <div className="panel-heading table-panel-heading">
-        <div>
-          <h2>ประวัติการพิจารณาคำขอ</h2>
-          <p>รายการคำขอที่ดำเนินการแล้ว</p>
+    <>
+      <section className="panel data-panel">
+        <div className="panel-heading table-panel-heading">
+          <div>
+            <h2>ประวัติการพิจารณาคำขอ</h2>
+            <p>รายการคำขอที่ดำเนินการแล้ว · แสดงอย่างน้อย 10 รายการตัวอย่าง</p>
+          </div>
+          <button className="button button-outline" onClick={onExport}>
+            <Download size={16} />
+            ดาวน์โหลด
+          </button>
         </div>
-        <button className="button button-outline" onClick={onExport}>
-          <Download size={16} />
-          ดาวน์โหลด
-        </button>
-      </div>
-      <div className="history-filters">
-        <button
-          className={`filter-chip ${statusFilter === "ทั้งหมด" ? "selected" : ""}`}
-          onClick={() => setStatusFilter("ทั้งหมด")}
-        >
-          ทั้งหมด
-        </button>
-        <button
-          className={`filter-chip ${statusFilter === "อนุมัติแล้ว" ? "selected" : ""}`}
-          onClick={() => setStatusFilter("อนุมัติแล้ว")}
-        >
-          อนุมัติแล้ว
-        </button>
-        <button
-          className={`filter-chip ${statusFilter === "ไม่อนุมัติ" ? "selected" : ""}`}
-          onClick={() => setStatusFilter("ไม่อนุมัติ")}
-        >
-          ไม่อนุมัติ
-        </button>
-      </div>
-      <RequestTable requests={requests} onOpen={onOpen} />
-      <TableFooter count={requests.length} />
-    </section>
+        <div className="history-filters">
+          <button
+            className={`filter-chip ${statusFilter === "ทั้งหมด" ? "selected" : ""}`}
+            onClick={() => setStatusFilter("ทั้งหมด")}
+          >
+            ทั้งหมด
+          </button>
+          <button
+            className={`filter-chip ${statusFilter === "อนุมัติแล้ว" ? "selected" : ""}`}
+            onClick={() => setStatusFilter("อนุมัติแล้ว")}
+          >
+            อนุมัติแล้ว
+          </button>
+          <button
+            className={`filter-chip ${statusFilter === "ไม่อนุมัติ" ? "selected" : ""}`}
+            onClick={() => setStatusFilter("ไม่อนุมัติ")}
+          >
+            ไม่อนุมัติ
+          </button>
+        </div>
+        <RequestTable
+          requests={visibleRequests}
+          onOpen={onOpen}
+          showApprovalHistory
+        />
+        <TableFooter
+          count={requests.length}
+          currentPage={currentPage}
+          totalPages={totalPages}
+          onPageChange={setCurrentPage}
+        />
+      </section>
+      <section className="panel data-panel account-audit-panel">
+        <div className="panel-heading table-panel-heading">
+          <div>
+            <h2>ประวัติกิจกรรมบัญชีผู้ใช้</h2>
+            <p>รายการเพิ่ม แก้ไข ระงับ และจัดการบัญชีในระบบ</p>
+          </div>
+          <span className="count-badge">{auditEvents.length} รายการ</span>
+        </div>
+        {auditEvents.length ? (
+          <div className="account-audit-list">
+            {auditEvents.map((event) => (
+              <article className="account-audit-row" key={event.id}>
+                <span className="account-audit-icon">
+                  <Clock3 size={15} />
+                </span>
+                <div>
+                  <strong>{event.action}</strong>
+                  <small>ดำเนินการโดย {event.actor}</small>
+                </div>
+                <time>{event.occurredAt}</time>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p className="account-audit-empty">ยังไม่มีประวัติกิจกรรมบัญชีผู้ใช้</p>
+        )}
+      </section>
+    </>
   );
 }
 
@@ -2888,22 +6121,30 @@ function Reports({
 
 function SettingsPage({
   approvalLimits,
+  roleRequestLimits,
   onSaveApprovalLimits,
+  onSaveRoleRequestLimits,
 }: {
   approvalLimits: ApprovalLimits;
+  roleRequestLimits: RoleRequestLimits;
   onSaveApprovalLimits: (limits: ApprovalLimits) => void;
+  onSaveRoleRequestLimits: (limits: RoleRequestLimits) => void;
 }) {
   const [draftLimits, setDraftLimits] = useState(approvalLimits);
+  const [draftRoleLimits, setDraftRoleLimits] =
+    useState<RoleRequestLimits>(roleRequestLimits);
   const [error, setError] = useState("");
   const permissionPages: { id: Page; label: string }[] = [
     { id: "overview", label: "ภาพรวม" },
     { id: "create", label: "สร้างคำขอ" },
     { id: "mine", label: "คำขอของฉัน" },
-    { id: "approvals", label: "พิจารณา" },
+    { id: "approvals", label: "งานฝ่ายการเงิน/พิจารณา" },
     { id: "budgets", label: "โครงการและงบประมาณ" },
+    { id: "fiscal-settings", label: "ตั้งค่ารอบปีงบประมาณ" },
+    { id: "budget-report", label: "รายงานงบประมาณ" },
     { id: "history", label: "ประวัติ" },
-    { id: "reports", label: "รายงาน" },
     { id: "settings", label: "ตั้งค่าระบบ" },
+    { id: "users", label: "ผู้ใช้งานและภาพรวม" },
   ];
 
   const saveApprovalLimits = (event: FormEvent<HTMLFormElement>) => {
@@ -2920,6 +6161,16 @@ function SettingsPage({
     onSaveApprovalLimits(draftLimits);
   };
 
+  const saveRoleRequestLimits = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (roles.some((role) => draftRoleLimits[role] <= 0)) {
+      setError("กรุณากำหนดงบประมาณแยกตามบทบาทให้มากกว่า 0");
+      return;
+    }
+    setError("");
+    onSaveRoleRequestLimits(draftRoleLimits);
+  };
+
   return (
     <>
       <section className="panel data-panel approval-threshold-panel">
@@ -2931,7 +6182,7 @@ function SettingsPage({
         </div>
         <form className="approval-limit-form" onSubmit={saveApprovalLimits}>
           <label className="field">
-            <span>ขั้น 1: ไม่ต้องผ่านหัวหน้า (ไม่เกินบาท)</span>
+            <span>ขั้น 1: ไม่ต้องผ่านหัวหน้า (ตั้งแต่ 1 บาท ถึง บาท)</span>
             <input
               type="number"
               min="1"
@@ -3003,6 +6254,42 @@ function SettingsPage({
           </button>
         </form>
       </section>
+      <section className="panel data-panel approval-threshold-panel">
+        <div className="panel-heading table-panel-heading">
+          <div>
+            <h2>งบประมาณแยกตามบทบาท</h2>
+            <p>กำหนดงบประมาณรวมที่แยกสำหรับผู้สร้างคำขอแต่ละบทบาท</p>
+          </div>
+        </div>
+        <form className="approval-limit-form" onSubmit={saveRoleRequestLimits}>
+          {roles.map((role) => (
+            <label className="field" key={role}>
+              <span>{role} (งบประมาณรวม บาท)</span>
+              <input
+                type="number"
+                min="1"
+                step="1"
+                value={draftRoleLimits[role]}
+                onChange={(event) =>
+                  setDraftRoleLimits({
+                    ...draftRoleLimits,
+                    [role]: Number(event.target.value),
+                  })
+                }
+              />
+            </label>
+          ))}
+          {error && (
+            <p className="settings-error" role="alert">
+              {error}
+            </p>
+          )}
+          <button className="button button-primary" type="submit">
+            <Check size={16} />
+            บันทึกงบประมาณตามบทบาท
+          </button>
+        </form>
+      </section>
       <section className="panel data-panel role-settings">
         <div className="panel-heading table-panel-heading">
           <div>
@@ -3058,15 +6345,698 @@ function SettingsPage({
   );
 }
 
+function UserManagementPage({
+  accounts,
+  currentUser,
+  requests,
+  auditEvents,
+  onNavigate,
+  onOpenRequest,
+  onAddUser,
+  onUpdateUser,
+  onSetUserActive,
+  onResetPassword,
+}: {
+  accounts: UserAccount[];
+  currentUser: SessionUser;
+  requests: BudgetRequest[];
+  auditEvents: UserAuditEvent[];
+  onNavigate: (page: Page) => void;
+  onOpenRequest: (request: BudgetRequest) => void;
+  onAddUser: (account: UserAccount) => void;
+  onUpdateUser: (account: UserAccount) => void;
+  onSetUserActive: (account: UserAccount, active: boolean) => void;
+  onResetPassword: (account: UserAccount) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [roleFilter, setRoleFilter] = useState("ทั้งหมด");
+  const [statusFilter, setStatusFilter] = useState("ทั้งหมด");
+  const [departmentFilter, setDepartmentFilter] = useState("ทั้งหมด");
+  const [editingUser, setEditingUser] = useState<UserAccount | null>(null);
+  const [userModalOpen, setUserModalOpen] = useState(false);
+  const [suspendTarget, setSuspendTarget] = useState<UserAccount | null>(null);
+  const [draft, setDraft] = useState<UserForm>({
+    username: "",
+    displayName: "",
+    email: "",
+    department: "",
+    role: roles[0],
+  });
+  const [formError, setFormError] = useState("");
+  const departments = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...accounts.map((account) => account.department),
+          ...requests.map((request) => request.department),
+        ]),
+      )
+        .filter(Boolean)
+        .sort((left, right) => left.localeCompare(right, "th")),
+    [accounts, requests],
+  );
+  const filteredAccounts = useMemo(() => {
+    const normalizedQuery = query.trim().toLocaleLowerCase("th");
+    return accounts.filter((account) => {
+      const matchesQuery =
+        !normalizedQuery ||
+        account.displayName.toLocaleLowerCase("th").includes(normalizedQuery) ||
+        account.username.toLocaleLowerCase("th").includes(normalizedQuery) ||
+        account.email.toLocaleLowerCase("th").includes(normalizedQuery);
+      return (
+        matchesQuery &&
+        (roleFilter === "ทั้งหมด" || account.role === roleFilter) &&
+        (statusFilter === "ทั้งหมด" ||
+          (statusFilter === "ใช้งาน" ? account.active : !account.active)) &&
+        (departmentFilter === "ทั้งหมด" ||
+          account.department === departmentFilter)
+      );
+    });
+  }, [accounts, departmentFilter, query, roleFilter, statusFilter]);
+  const recentRequests = useMemo(
+    () =>
+      [...requests]
+        .sort(
+          (left, right) =>
+            parseBudgetDate(right.date) - parseBudgetDate(left.date) ||
+            right.id.localeCompare(left.id, "th"),
+        )
+        .slice(0, 3),
+    [requests],
+  );
+  const activityCount =
+    auditEvents.length +
+    requests.reduce(
+      (total, request) =>
+        total +
+        (request.approvalHistory?.length ??
+          createDemoApprovalHistory(request).length),
+      0,
+    );
+  const activeAdminCount = accounts.filter(
+    (account) => account.role === "แอดมิน" && account.active,
+  ).length;
+  const roleLocked =
+    Boolean(editingUser) &&
+    (editingUser?.username === currentUser.username ||
+      (editingUser?.role === "แอดมิน" &&
+        editingUser.active &&
+        activeAdminCount <= 1));
+
+  const openAddUser = () => {
+    setEditingUser(null);
+    setDraft({
+      username: "",
+      displayName: "",
+      email: "",
+      department: departments[0] ?? "",
+      role: roles[0],
+    });
+    setFormError("");
+    setUserModalOpen(true);
+  };
+
+  const openEditUser = (account: UserAccount) => {
+    setEditingUser(account);
+    setDraft({
+      username: account.username,
+      displayName: account.displayName,
+      email: account.email,
+      department: account.department,
+      role: account.role,
+    });
+    setFormError("");
+    setUserModalOpen(true);
+  };
+
+  const saveUser = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const username = draft.username.trim();
+    const email = draft.email.trim();
+    const duplicate = accounts.some(
+      (account) =>
+        account.id !== editingUser?.id &&
+        (account.username.toLocaleLowerCase("th") ===
+          username.toLocaleLowerCase("th") ||
+          account.email.toLocaleLowerCase("th") === email.toLocaleLowerCase("th")),
+    );
+    if (duplicate) {
+      setFormError("ชื่อผู้ใช้หรืออีเมลนี้มีบัญชีอยู่แล้ว");
+      return;
+    }
+    const account: UserAccount = {
+      ...draft,
+      username,
+      email,
+      id: editingUser?.id ?? `user-${Date.now()}-${Math.random()}`,
+      active: editingUser?.active ?? true,
+      lastActive: editingUser?.lastActive,
+    };
+    if (editingUser) onUpdateUser(account);
+    else onAddUser(account);
+    setUserModalOpen(false);
+  };
+
+  const getRequestStatus = (request: BudgetRequest) => {
+    if (request.status === "อนุมัติแล้ว") {
+      return { label: "อนุมัติแล้ว", tone: "approved" };
+    }
+    if (request.status === "ไม่อนุมัติ") {
+      return { label: "ไม่อนุมัติ", tone: "rejected" };
+    }
+    if (request.approvalStage === "หัวหน้าแผนก") {
+      return { label: "รอหัวหน้าแผนก", tone: "department" };
+    }
+    if (request.approvalStage === "ผู้บริหาร") {
+      return { label: "รอผู้บริหาร", tone: "management" };
+    }
+    if (request.approvalStage === "คณะกรรมการบริหาร") {
+      return { label: "รอคณะกรรมการบริหาร", tone: "management" };
+    }
+    if (request.approvalStage === "ฝ่ายการเงิน") {
+      return { label: "รอฝ่ายการเงิน", tone: "finance" };
+    }
+    return { label: request.status, tone: "department" };
+  };
+
+  const roleClass = (role: UserRole) => {
+    switch (role) {
+      case "พนักงาน":
+        return "employee";
+      case "หัวหน้าแผนก":
+        return "department-head";
+      case "ฝ่ายการเงิน":
+        return "finance";
+      case "ผู้บริหาร":
+        return "executive";
+      case "คณะกรรมการบริหาร":
+        return "board";
+      case "แอดมิน":
+        return "admin";
+    }
+  };
+
+  return (
+    <>
+      <section className="admin-welcome">
+        <div>
+          <span>ภาพรวมผู้ดูแลระบบ</span>
+          <h2>คุณ{currentUser.displayName}</h2>
+          <p>
+            {currentUser.department} <span aria-hidden="true">•</span>{" "}
+            {currentUser.role}
+          </p>
+        </div>
+        <ShieldCheck size={30} aria-hidden="true" />
+      </section>
+
+      <section className="stats-grid admin-stats-grid">
+        <StatCard
+          label="ผู้ใช้งาน"
+          value={`${accounts.length} บัญชี`}
+          note="บัญชีในระบบ"
+          icon={<Users size={20} />}
+        />
+        <StatCard
+          label="บทบาท"
+          value={`${roles.length} บทบาท`}
+          note="กำหนดสิทธิ์"
+          icon={<ShieldCheck size={20} />}
+          tone="purple"
+          onClick={() => onNavigate("settings")}
+        />
+        <StatCard
+          label="คำขอทั้งหมด"
+          value={`${requests.length} รายการ`}
+          note="รวมรายการทั้งหมด"
+          icon={<FileText size={20} />}
+          tone="green"
+          onClick={() => onNavigate("approvals")}
+        />
+        <StatCard
+          label="ประวัติระบบ"
+          value={`${activityCount} รายการ`}
+          note="กิจกรรมและการพิจารณา"
+          icon={<History size={20} />}
+          tone="orange"
+          onClick={() => onNavigate("history")}
+        />
+      </section>
+
+      <section className="panel data-panel admin-recent-panel">
+        <div className="panel-heading table-panel-heading">
+          <div>
+            <h2>คำขอล่าสุดในระบบ</h2>
+            <p>รายการคำขอเรียงตามวันที่ล่าสุด</p>
+          </div>
+          <button
+            className="text-link"
+            type="button"
+            onClick={() => onNavigate("approvals")}
+          >
+            ดูทั้งหมด <ChevronRight size={14} />
+          </button>
+        </div>
+        <div className="admin-recent-list">
+          {recentRequests.length ? (
+            recentRequests.map((request) => {
+              const status = getRequestStatus(request);
+              const requester =
+                accounts.find(
+                  (account) =>
+                    account.username === request.requesterUsername,
+                )?.displayName ??
+                request.requesterUsername ??
+                request.requesterRole;
+              return (
+                <button
+                  className="admin-recent-row"
+                  key={request.id}
+                  onClick={() => onOpenRequest(request)}
+                >
+                  <span className="admin-recent-copy">
+                    <strong>{request.title}</strong>
+                    <small>
+                      {request.id} <span>•</span> {requester}{" "}
+                      <span>•</span> {request.date}
+                    </small>
+                  </span>
+                  <span className={`admin-request-status ${status.tone}`}>
+                    {status.label}
+                  </span>
+                  <strong className="admin-request-amount">
+                    ฿{money(request.amount)}
+                  </strong>
+                </button>
+              );
+            })
+          ) : (
+            <p className="admin-empty-state">ยังไม่มีคำขอในระบบ</p>
+          )}
+        </div>
+      </section>
+
+      <section className="panel data-panel admin-users-panel">
+        <div className="panel-heading table-panel-heading admin-users-heading">
+          <div>
+            <h2>ผู้ใช้งาน</h2>
+            <p>จัดการบัญชีผู้ใช้งานและสิทธิ์การเข้าถึงในระบบ</p>
+          </div>
+          <button
+            className="button button-primary"
+            type="button"
+            onClick={openAddUser}
+          >
+            <Plus size={16} /> เพิ่มผู้ใช้งาน
+          </button>
+        </div>
+
+        <div className="admin-user-filters">
+          <label className="field">
+            <span>ค้นหา</span>
+            <span className="admin-search-input">
+              <Search size={16} />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="ชื่อผู้ใช้หรืออีเมล"
+              />
+            </span>
+          </label>
+          <label className="field">
+            <span>บทบาท</span>
+            <select
+              value={roleFilter}
+              onChange={(event) => setRoleFilter(event.target.value)}
+            >
+              <option>ทั้งหมด</option>
+              {roles.map((role) => (
+                <option key={role}>{role}</option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>สถานะ</span>
+            <select
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value)}
+            >
+              <option>ทั้งหมด</option>
+              <option>ใช้งาน</option>
+              <option>ปิดใช้งาน</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>หน่วยงาน</span>
+            <select
+              value={departmentFilter}
+              onChange={(event) => setDepartmentFilter(event.target.value)}
+            >
+              <option>ทั้งหมด</option>
+              {departments.map((department) => (
+                <option key={department}>{department}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="table-scroll admin-user-table-scroll">
+          <table className="request-table admin-user-table">
+            <colgroup>
+              <col style={{ width: "22%" }} />
+              <col style={{ width: "14%" }} />
+              <col style={{ width: "14%" }} />
+              <col style={{ width: "24%" }} />
+              <col style={{ width: "11%" }} />
+              <col style={{ width: "15%" }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>ชื่อผู้ใช้</th>
+                <th className="admin-user-role">บทบาท</th>
+                <th>หน่วยงาน</th>
+                <th>สิทธิ์โดยสรุป</th>
+                <th className="admin-user-status">สถานะ</th>
+                <th className="admin-manage-heading">จัดการ</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredAccounts.map((account) => {
+                const isCurrentUser = account.username === currentUser.username;
+                return (
+                  <tr key={account.id}>
+                    <td className="admin-user-name">
+                      <div className="admin-user-identity">
+                        <strong>{account.displayName}</strong>
+                        <small>
+                          <span>{account.role}</span>
+                          <span aria-hidden="true">•</span>
+                          <span className="admin-user-email">
+                            {account.email}
+                          </span>
+                        </small>
+                      </div>
+                    </td>
+                    <td className="admin-user-role">
+                      <span
+                        className={`admin-role-badge ${roleClass(account.role)}`}
+                      >
+                        {account.role}
+                      </span>
+                    </td>
+                    <td>{account.department}</td>
+                    <td className="admin-user-permission">
+                      {roleDescriptions[account.role]}
+                    </td>
+                    <td className="admin-user-status">
+                      <div className="admin-account-info">
+                        <span
+                          className={`admin-account-status ${account.active ? "active" : "inactive"}`}
+                        >
+                          {account.active ? "ใช้งาน" : "ปิดใช้งาน"}
+                        </span>
+                        <small className="admin-last-active">
+                          {account.lastActive ??
+                            (account.active
+                              ? isCurrentUser
+                                ? "ออนไลน์"
+                                : "พร้อมใช้งาน"
+                              : "—")}
+                        </small>
+                      </div>
+                    </td>
+                    <td className="admin-manage-cell">
+                      <div className="admin-user-actions">
+                        <div className="admin-user-action-icons">
+                          <button
+                            className="admin-icon-button"
+                            type="button"
+                            aria-label={`แก้ไขข้อมูล ${account.displayName}`}
+                            title="แก้ไขข้อมูล"
+                            onClick={() => openEditUser(account)}
+                          >
+                            <Pencil size={15} />
+                          </button>
+                          <button
+                            className="admin-icon-button"
+                            type="button"
+                            aria-label={`รีเซ็ตรหัสผ่าน ${account.displayName}`}
+                            title="รีเซ็ตรหัสผ่าน"
+                            onClick={() => onResetPassword(account)}
+                          >
+                            <KeyRound size={15} />
+                          </button>
+                        </div>
+                        <div className="admin-user-action-state">
+                          {isCurrentUser ? (
+                            <span className="admin-self-label">
+                              บัญชีของคุณ
+                            </span>
+                          ) : (
+                            <button
+                              className={`admin-toggle ${account.active ? "on" : ""}`}
+                              type="button"
+                              role="switch"
+                              aria-checked={account.active}
+                              aria-label={`${account.active ? "ระงับ" : "เปิดใช้งาน"}บัญชี ${account.displayName}`}
+                              onClick={() =>
+                                account.active
+                                  ? setSuspendTarget(account)
+                                  : onSetUserActive(account, true)
+                              }
+                            >
+                              <span />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {!filteredAccounts.length && (
+                <tr>
+                  <td className="admin-no-users" colSpan={6}>
+                    ไม่พบบัญชีผู้ใช้งานที่ตรงกับตัวกรอง
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <div className="admin-user-count">
+          แสดง {filteredAccounts.length} จากทั้งหมด {accounts.length} บัญชี
+        </div>
+      </section>
+
+      {userModalOpen && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setUserModalOpen(false);
+          }}
+        >
+          <section
+            className="confirm-modal admin-user-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="admin-user-modal-title"
+          >
+            <button
+              className="modal-close"
+              type="button"
+              aria-label="ปิดหน้าต่าง"
+              onClick={() => setUserModalOpen(false)}
+            >
+              <X size={18} />
+            </button>
+            <span className="modal-icon blue">
+              <Users size={19} />
+            </span>
+            <h2 id="admin-user-modal-title">
+              {editingUser ? "แก้ไขผู้ใช้งาน" : "เพิ่มผู้ใช้งาน"}
+            </h2>
+            <p className="modal-description">
+              กรอกข้อมูลบัญชีและกำหนดสิทธิ์การเข้าถึง
+            </p>
+            <form onSubmit={saveUser}>
+              <label className="field modal-field">
+                <span>ชื่อผู้ใช้ *</span>
+                <input
+                  required
+                  value={draft.username}
+                  onChange={(event) =>
+                    setDraft({ ...draft, username: event.target.value })
+                  }
+                />
+              </label>
+              <label className="field modal-field">
+                <span>ชื่อ-นามสกุล *</span>
+                <input
+                  required
+                  value={draft.displayName}
+                  onChange={(event) =>
+                    setDraft({ ...draft, displayName: event.target.value })
+                  }
+                />
+              </label>
+              <label className="field modal-field">
+                <span>อีเมล *</span>
+                <input
+                  required
+                  type="email"
+                  value={draft.email}
+                  onChange={(event) =>
+                    setDraft({ ...draft, email: event.target.value })
+                  }
+                />
+              </label>
+              <label className="field modal-field">
+                <span>หน่วยงาน *</span>
+                <select
+                  required
+                  value={draft.department}
+                  onChange={(event) =>
+                    setDraft({ ...draft, department: event.target.value })
+                  }
+                >
+                  {departments.map((department) => (
+                    <option key={department}>{department}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="field modal-field">
+                <span>บทบาท *</span>
+                <select
+                  value={draft.role}
+                  disabled={roleLocked}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      role:
+                        roles.find((role) => role === event.target.value) ??
+                        roles[0],
+                    })
+                  }
+                >
+                  {roles.map((role) => (
+                    <option key={role}>{role}</option>
+                  ))}
+                </select>
+                {roleLocked && (
+                  <small className="admin-role-lock-note">
+                    ไม่สามารถเปลี่ยนบทบาทของบัญชีที่กำลังใช้งานอยู่
+                    หรือแอดมินคนสุดท้ายของระบบได้
+                  </small>
+                )}
+              </label>
+              {formError && (
+                <p className="settings-error" role="alert">
+                  {formError}
+                </p>
+              )}
+              <div className="modal-actions">
+                <button
+                  className="button button-outline"
+                  type="button"
+                  onClick={() => setUserModalOpen(false)}
+                >
+                  ยกเลิก
+                </button>
+                <button className="button button-primary" type="submit">
+                  {editingUser ? "บันทึกข้อมูล" : "เพิ่มผู้ใช้งาน"}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {suspendTarget && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setSuspendTarget(null);
+          }}
+        >
+          <section
+            className="confirm-modal admin-suspend-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="admin-suspend-title"
+          >
+            <button
+              className="modal-close"
+              type="button"
+              aria-label="ปิดหน้าต่าง"
+              onClick={() => setSuspendTarget(null)}
+            >
+              <X size={18} />
+            </button>
+            <span className="modal-icon red">
+              <LockKeyhole size={18} />
+            </span>
+            <h2 id="admin-suspend-title">ยืนยันระงับผู้ใช้งาน</h2>
+            <p className="modal-description">
+              ต้องการระงับบัญชี <strong>{suspendTarget.displayName}</strong>{" "}
+              ใช่หรือไม่
+            </p>
+            <div className="admin-suspend-warning">
+              <CircleAlert size={17} />
+              <span>
+                สามารถเปิดใช้งานบัญชีนี้อีกครั้งได้จากสวิตช์ในตาราง
+                {suspendTarget.role === "หัวหน้าแผนก" && (
+                  <strong>
+                    {" "}
+                    การระงับหัวหน้าแผนกอาจทำให้หน่วยงานขาดผู้อนุมัติลำดับแรก
+                  </strong>
+                )}
+              </span>
+            </div>
+            <div className="modal-actions">
+              <button
+                className="button button-outline"
+                type="button"
+                onClick={() => setSuspendTarget(null)}
+              >
+                ยกเลิก
+              </button>
+              <button
+                className="button button-danger"
+                type="button"
+                onClick={() => {
+                  onSetUserActive(suspendTarget, false);
+                  setSuspendTarget(null);
+                }}
+              >
+                ยืนยันระงับบัญชี
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+    </>
+  );
+}
+
 function RequestDetails({
   request,
   approvalLimits,
+  projects,
+  requests,
+  fiscalYearName,
+  isReadOnly,
   onApprove,
   onReject,
   canDecide: allowDecision,
 }: {
   request: BudgetRequest;
   approvalLimits: ApprovalLimits;
+  projects: BudgetProject[];
+  requests: BudgetRequest[];
+  fiscalYearName: string;
+  isReadOnly: boolean;
   onApprove: () => void;
   onReject: () => void;
   canDecide: boolean;
@@ -3076,10 +7046,43 @@ function RequestDetails({
   const currentStageIndex = request.approvalStage
     ? approvalStages.indexOf(request.approvalStage)
     : -1;
+  const matchingCategory = projects
+    .flatMap((project) =>
+      project.categories.map((category) => ({
+        project,
+        category,
+      })),
+    )
+    .find(
+      ({ project, category }) =>
+        project.department === request.department &&
+        category.name === request.category,
+    );
+  const categoryRemaining = matchingCategory
+    ? Math.max(
+        0,
+        matchingCategory.category.amount -
+          getCommittedProjectCategoryAmount(
+            matchingCategory.project,
+            matchingCategory.category,
+            requests.filter((item) => item.id !== request.id),
+          ),
+      )
+    : 0;
+  const overBudgetAmount = Math.max(0, request.amount - categoryRemaining);
 
   return (
     <div className="details-layout">
       <div className="details-main">
+        {isReadOnly && (
+          <div className="panel info-card">
+            <div className="tips-title">
+              <LockKeyhole size={17} />
+              <h2>ปีงบประมาณปิดแล้ว</h2>
+            </div>
+            <p>คำขอนี้เป็นข้อมูลอ่านอย่างเดียว ไม่สามารถแก้ไขหรือพิจารณาได้</p>
+          </div>
+        )}
         <section className="panel details-card">
           <div className="details-title-row">
             <div>
@@ -3096,7 +7099,7 @@ function RequestDetails({
           <div className="details-field-grid">
             <DetailField label="หน่วยงาน" value={request.department} />
             <DetailField label="หมวดงบประมาณ" value={request.category} />
-            <DetailField label="ปีงบประมาณ" value="2569" />
+            <DetailField label="ปีงบประมาณ" value={fiscalYearName} />
             <DetailField
               label="วันที่ต้องการใช้งบประมาณ"
               value={
@@ -3127,6 +7130,20 @@ function RequestDetails({
               strong
             />
           </div>
+          {request.status === "อนุมัติแล้ว" && (
+            <div className="finance-budget-badge-row">
+              {overBudgetAmount > 0 ? (
+                <span className="finance-status-badge over">
+                  เกินงบ ฿{money(overBudgetAmount)}
+                </span>
+              ) : (
+                <span className="finance-status-badge in-budget">อยู่ในงบ</span>
+              )}
+              <small>
+                วงเงินคงเหลือหมวดนี้ ฿{money(categoryRemaining)}
+              </small>
+            </div>
+          )}
           <div className="details-purpose">
             <strong>รายละเอียดและวัตถุประสงค์</strong>
             <p>{request.purpose}</p>
@@ -3236,6 +7253,30 @@ function RequestDetails({
                 </div>
               );
             })}
+            {request.approvalHistory?.map((entry, index) => (
+              <div
+                className="timeline-entry done"
+                key={`${entry.stage}-${entry.decidedAt}-${index}`}
+              >
+                <span className="timeline-mark">
+                  {entry.decision === "อนุมัติ" ? (
+                    <Check size={13} />
+                  ) : (
+                    <X size={13} />
+                  )}
+                </span>
+                <div>
+                  <strong>
+                    {entry.decision} · {getApprovalStageLabel(entry.stage)}
+                  </strong>
+                  <small>
+                    ผู้พิจารณา: {entry.reviewerName} ({entry.reviewerRole}) ·{" "}
+                    {entry.decidedAt}
+                  </small>
+                  <small>หมายเหตุ: {entry.note || "-"}</small>
+                </div>
+              </div>
+            ))}
             {request.status === "ไม่อนุมัติ" && !request.approvalStage && (
               <div className="timeline-entry current">
                 <span className="timeline-mark">
@@ -3274,9 +7315,7 @@ function RequestDetails({
                 onClick={onApprove}
               >
                 <Check size={16} />
-                {request.approvalStage === "ฝ่ายการเงิน"
-                  ? "ตรวจสอบและยืนยันการจ่าย"
-                  : "อนุมัติคำขอ"}
+                อนุมัติคำขอ
               </button>
               <button
                 className="button button-danger full-width"
@@ -3391,7 +7430,7 @@ function Modal({
         <h2 id="modal-title">
           {isApprove
             ? request.approvalStage === "ฝ่ายการเงิน"
-              ? "ยืนยันการตรวจสอบและจ่ายเงิน"
+              ? "ยืนยันการอนุมัติขั้นฝ่ายการเงิน"
               : "ยืนยันการอนุมัติคำขอ"
             : "ไม่อนุมัติคำขอ"}
         </h2>
