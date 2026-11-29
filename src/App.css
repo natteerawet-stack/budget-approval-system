@@ -985,6 +985,123 @@ button:disabled {
   font-weight: 600;
 }
 
+.overview-project-panel {
+  margin-bottom: 17px;
+}
+
+.overview-project-panel > .panel-heading {
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.overview-project-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+
+.overview-project-card {
+  display: flex;
+  min-width: 0;
+  min-height: 220px;
+  flex-direction: column;
+  padding: 15px;
+  border: 1px solid #e8edf4;
+  border-radius: 8px;
+  background: linear-gradient(145deg, #fff, #fbfdff);
+}
+
+.overview-project-card.is-over-budget {
+  border-color: #efcaca;
+  background: #fffafa;
+}
+
+.overview-project-heading {
+  display: flex;
+  min-height: 48px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.overview-project-index {
+  color: #8b9bb0;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.overview-project-heading h3 {
+  margin: 4px 0 0;
+  color: #2a3f59;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.45;
+}
+
+.overview-project-heading > strong {
+  flex: 0 0 auto;
+  color: #3478d4;
+  font-size: 12px;
+}
+
+.overview-project-card.is-over-budget .overview-project-heading > strong,
+.overview-project-metrics strong.is-over-budget {
+  color: #c94f55;
+}
+
+.overview-project-progress {
+  overflow: hidden;
+  height: 7px;
+  margin: 13px 0;
+  border-radius: 10px;
+  background: #edf1f6;
+}
+
+.overview-project-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #53b18b, #70c5a2);
+}
+
+.overview-project-card.is-over-budget .overview-project-progress > span {
+  background: linear-gradient(90deg, #d96a6a, #ed9292);
+}
+
+.overview-project-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.overview-project-metrics > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.overview-project-metrics span {
+  color: #8794a5;
+  font-size: 9px;
+}
+
+.overview-project-metrics strong {
+  overflow-wrap: anywhere;
+  color: #354d68;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.overview-project-category-note {
+  margin: auto 0 0;
+  padding-top: 9px;
+  color: #8d99a9;
+  font-size: 9px;
+  border-top: 1px solid #edf1f6;
+}
+
 .count-badge {
   padding: 5px 8px;
   color: #3574c2;
@@ -1251,6 +1368,17 @@ button:disabled {
   font-size: 9px;
 }
 
+.payment-summary {
+  display: block;
+  max-width: 235px;
+  overflow: hidden;
+  margin-top: 3px;
+  color: #718198;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .amount-cell {
   color: #324c6a !important;
   font-weight: 600;
@@ -1275,6 +1403,11 @@ button:disabled {
   background: #fff5e7;
 }
 
+.is-revision {
+  color: #9b6a25;
+  background: #fff2d8;
+}
+
 .is-rejected {
   color: #c66268;
   background: #fff0f0;
@@ -1283,6 +1416,49 @@ button:disabled {
 .is-active {
   color: #4c77b5;
   background: #edf4ff;
+}
+
+.is-cancelled {
+  color: #7d6670;
+  background: #f3edf0;
+}
+
+.request-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.request-row-button {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px;
+  color: #65768d;
+  font-size: 9px;
+  white-space: nowrap;
+  border: 1px solid #e1e7f0;
+  border-radius: 5px;
+  background: #fff;
+}
+
+.request-row-button:hover {
+  border-color: #b9c9dd;
+  background: #f8fbff;
+}
+
+.request-row-button.is-edit {
+  color: #3378d4;
+}
+
+.request-row-button.is-cancel {
+  color: #c66268;
+  border-color: #f0d7d9;
+}
+
+.request-row-button.is-cancel:hover {
+  background: #fff7f7;
 }
 
 .row-action {
@@ -1770,6 +1946,51 @@ button:disabled {
   color: #8d99a9;
   font-size: 9px;
   line-height: 1.4;
+}
+
+.cash-id-saved {
+  display: flex;
+  min-height: 37px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid #dfe6ef;
+  border-radius: 6px;
+  background: #f8fafc;
+}
+
+.cash-id-saved strong {
+  color: #405670;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.payment-confirm {
+  display: flex;
+  min-height: 37px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  color: #65768c;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid #dfe6ef;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.payment-confirm input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: #3478d4;
+}
+
+.payment-confirm i {
+  color: #db6565;
+  font-style: normal;
 }
 
 .reimbursement-options {
@@ -2486,6 +2707,11 @@ button:disabled {
   background: #fff0f0;
 }
 
+.modal-icon.orange {
+  color: #bd8237;
+  background: #fff5e7;
+}
+
 .modal-icon.blue {
   color: #3678ce;
   background: #eef5ff;
@@ -2621,6 +2847,10 @@ button:disabled {
 }
 
 @media (max-width: 680px) {
+  .overview-project-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .fiscal-settings-tabs {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3444,64 +3674,6 @@ button:disabled {
 .settings-notice svg {
   flex: 0 0 auto;
   color: #d49a48;
-}
-
-.account-audit-panel {
-  margin-top: 15px;
-}
-
-.account-audit-list {
-  display: flex;
-  flex-direction: column;
-  padding: 0 19px 8px;
-}
-
-.account-audit-row {
-  display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) max-content;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 0;
-  border-top: 1px solid #eef1f5;
-}
-
-.account-audit-icon {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  color: #4987d4;
-  border-radius: 7px;
-  background: #eef5fe;
-}
-
-.account-audit-row > div {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.account-audit-row strong {
-  color: #344b67;
-  font-size: 10px;
-  font-weight: 600;
-}
-
-.account-audit-row small,
-.account-audit-row time,
-.account-audit-empty {
-  color: #8b98a9;
-  font-size: 9px;
-}
-
-.account-audit-row time {
-  white-space: nowrap;
-}
-
-.account-audit-empty {
-  margin: 0;
-  padding: 16px 19px;
 }
 
 @media (max-width: 760px) {

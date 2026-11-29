@@ -104,11 +104,28 @@ type UserAuditEvent = {
 
 type RequestStatus =
   | "รออนุมัติ"
+  | "ขอแก้ไข"
   | "อนุมัติแล้ว"
   | "ไม่อนุมัติ"
-  | "กำลังดำเนินการ";
+  | "กำลังดำเนินการ"
+  | "ยกเลิกแล้ว";
 type RequestUrgency = "ปกติ" | "เร่งด่วน" | "เร่งด่วนมาก";
 type RequestReimbursementType = "เบิกล่วงหน้า" | "เบิกย้อนหลัง";
+type PaymentMethod = "เงินโอน" | "เงินสด";
+
+type PaymentDetails =
+  | {
+      method: "เงินโอน";
+      transactionReference?: string;
+      recipientBankAccount?: string;
+    }
+  | {
+      method: "เงินสด";
+      recipientName?: string;
+      voucherNumber?: string;
+      citizenIdLast4?: string;
+      hasSignedReceipt?: boolean;
+    };
 
 type ProjectBudgetCategory = {
   id: string;
@@ -161,7 +178,8 @@ type RequestEvidence = {
   name: string;
   size: number;
   type: string;
-  file: File;
+  file?: File;
+  dataUrl?: string;
 };
 
 type ApprovalLimits = {
@@ -176,7 +194,7 @@ type ApprovalHistoryEntry = {
   stage: ApprovalRole;
   reviewerRole: UserRole;
   reviewerName: string;
-  decision: "อนุมัติ" | "ไม่อนุมัติ";
+  decision: "อนุมัติ" | "ไม่อนุมัติ" | "แก้ไข";
   decidedAt: string;
   note: string;
 };
@@ -198,6 +216,7 @@ type BudgetRequest = {
   urgency?: RequestUrgency;
   urgencyReason?: string;
   reimbursementType?: RequestReimbursementType;
+  paymentDetails?: PaymentDetails;
   projectId?: string;
   projectName?: string;
   fiscalYearId?: string;
@@ -205,6 +224,7 @@ type BudgetRequest = {
   approvalPath?: ApprovalRole[];
   approvalHistory?: ApprovalHistoryEntry[];
   attachments?: RequestEvidence[];
+  isDemo?: boolean;
 };
 
 type RequestForm = {
@@ -219,6 +239,14 @@ type RequestForm = {
   urgency: RequestUrgency;
   urgencyReason: string;
   reimbursementType: RequestReimbursementType;
+  paymentMethod: PaymentMethod;
+  transactionReference: string;
+  recipientBankAccount: string;
+  cashRecipientName: string;
+  cashVoucherNumber: string;
+  cashCitizenId: string;
+  cashCitizenIdLast4: string;
+  cashHasSignedReceipt: boolean;
   projectId: string;
   attachments: RequestEvidence[];
 };
@@ -435,8 +463,8 @@ const initialRequests: BudgetRequest[] = [
     date: "23 พ.ย. 2569",
     status: "รออนุมัติ",
     purpose: "วางระบบเทคโนโลยีและความปลอดภัยเพื่อรองรับการเติบโต",
-    requesterRole: "คณะกรรมการบริหาร",
-    requesterUsername: "คณะกรรมการบริหาร",
+    requesterRole: "ผู้บริหาร",
+    requesterUsername: "ผู้บริหาร",
     approvalStage: "คณะกรรมการบริหาร",
   },
   {
@@ -687,6 +715,40 @@ const initialRequests: BudgetRequest[] = [
     ],
   },
   {
+    id: "2569-043",
+    title: "พัฒนาระบบบริหารจัดการองค์กร",
+    department: "ฝ่ายบริหารทั่วไป",
+    category: "อุปกรณ์สำนักงาน",
+    budgetCategory: "อุปกรณ์สำนักงาน",
+    projectId: "general-operations",
+    projectName: "โครงการเพิ่มประสิทธิภาพการดำเนินงาน",
+    budgetAllocations: [
+      {
+        projectId: "general-operations",
+        category: "อุปกรณ์สำนักงาน",
+        amount: 310000,
+      },
+    ],
+    amount: 310000,
+    date: "21 พ.ย. 2569",
+    status: "รออนุมัติ",
+    purpose: "คำขอวงเงินสูงที่ผ่านหัวหน้าแผนกแล้วและรอคณะกรรมการพิจารณา",
+    requesterRole: "ผู้บริหาร",
+    requesterUsername: "ผู้บริหาร",
+    approvalStage: "คณะกรรมการบริหาร",
+    approvalPath: ["หัวหน้าแผนก", "คณะกรรมการบริหาร", "ฝ่ายการเงิน"],
+    approvalHistory: [
+      {
+        stage: "หัวหน้าแผนก",
+        reviewerRole: "หัวหน้าแผนก",
+        reviewerName: "หัวหน้าแผนก",
+        decision: "อนุมัติ",
+        decidedAt: "21 พ.ย. 2569 09:00",
+        note: "อนุมัติให้เสนอคณะกรรมการพิจารณา",
+      },
+    ],
+  },
+  {
     id: "2569-013",
     title: "จัดซื้อชุดอุปกรณ์สำหรับการประชุมไกล",
     department: "ฝ่ายบริหารทั่วไป",
@@ -695,8 +757,8 @@ const initialRequests: BudgetRequest[] = [
     date: "31 ต.ค. 2569",
     status: "อนุมัติแล้ว",
     purpose: "รองรับการประชุมระยะไกลและการประสานงานระหว่างหน่วยงาน",
-    requesterRole: "คณะกรรมการบริหาร",
-    requesterUsername: "คณะกรรมการบริหาร",
+    requesterRole: "พนักงาน",
+    requesterUsername: "พนักงาน",
   },
   {
     id: "2569-012",
@@ -759,6 +821,28 @@ const initialRequests: BudgetRequest[] = [
     requesterUsername: "หัวหน้าแผนก",
   },
 ];
+
+const initialDemoRequestIds = new Set(initialRequests.map((request) => request.id));
+
+const createDemoEvidence = (request: BudgetRequest): RequestEvidence => {
+  const contents = [
+    "เอกสารประกอบตัวอย่างสำหรับทดสอบระบบ (ข้อมูลจำลอง)",
+    `เลขที่คำขอ: ${request.id}`,
+    `รายการ: ${request.title}`,
+    `หน่วยงาน: ${request.department}`,
+    `โครงการ: ${request.projectName ?? "ไม่ได้ระบุ"}`,
+    `หมวด: ${request.category}`,
+    `จำนวนเงิน: ${money(request.amount)} บาท`,
+    `วัตถุประสงค์: ${request.purpose}`,
+  ].join("\n");
+
+  return {
+    name: `เอกสารประกอบ-${request.id}.txt`,
+    size: new TextEncoder().encode(contents).length,
+    type: "text/plain",
+    dataUrl: `data:text/plain;charset=utf-8,${encodeURIComponent(contents)}`,
+  };
+};
 
 const navGroups = [
   {
@@ -845,6 +929,7 @@ const reimbursementTypes: RequestReimbursementType[] = [
   "เบิกล่วงหน้า",
   "เบิกย้อนหลัง",
 ];
+const paymentMethods: PaymentMethod[] = ["เงินโอน", "เงินสด"];
 
 const initialApprovalLimits: ApprovalLimits = {
   tier1Max: 3000,
@@ -853,13 +938,33 @@ const initialApprovalLimits: ApprovalLimits = {
 };
 
 const initialRoleRequestLimits: RoleRequestLimits = {
-  พนักงาน: 30000,
-  หัวหน้าแผนก: 100000,
-  ฝ่ายการเงิน: 200000,
-  ผู้บริหาร: 300000,
+  พนักงาน: 300000,
+  หัวหน้าแผนก: 400000,
+  ฝ่ายการเงิน: 350000,
+  ผู้บริหาร: 800000,
   คณะกรรมการบริหาร: 500000,
   แอดมิน: 1000000,
 };
+
+const migrateRoleRequestLimits = (
+  limits: RoleRequestLimits,
+): RoleRequestLimits => ({
+  ...limits,
+  พนักงาน:
+    limits["พนักงาน"] === 30000 ? 300000 : limits["พนักงาน"],
+  หัวหน้าแผนก:
+    limits["หัวหน้าแผนก"] === 100000
+      ? 400000
+      : limits["หัวหน้าแผนก"],
+  ฝ่ายการเงิน:
+    limits["ฝ่ายการเงิน"] === 200000
+      ? 350000
+      : limits["ฝ่ายการเงิน"],
+  ผู้บริหาร:
+    limits["ผู้บริหาร"] === 300000
+      ? 800000
+      : limits["ผู้บริหาร"],
+});
 
 const defaultFiscalYear: FiscalYear = {
   id: "fiscal-year-2569",
@@ -892,32 +997,37 @@ const initialProjects: BudgetProject[] = [
       {
         id: "sales-travel",
         name: "การเดินทางและรับรองลูกค้า",
-        amount: 55000,
+        amount: 192500,
         used: 20000,
       },
-      { id: "sales-training", name: "การฝึกอบรม", amount: 35000, used: 8000 },
+      {
+        id: "sales-training",
+        name: "การฝึกอบรม",
+        amount: 122500,
+        used: 8000,
+      },
       {
         id: "sales-marketing",
         name: "การตลาดและประชาสัมพันธ์",
-        amount: 40000,
+        amount: 140000,
         used: 4000,
       },
       {
         id: "sales-software",
         name: "ซอฟต์แวร์และระบบงาน",
-        amount: 20000,
+        amount: 70000,
         used: 2500,
       },
       {
         id: "sales-equipment",
         name: "อุปกรณ์สำนักงาน",
-        amount: 30000,
+        amount: 105000,
         used: 0,
       },
       {
         id: "sales-business",
         name: "โครงการพัฒนาธุรกิจ",
-        amount: 20000,
+        amount: 70000,
         used: 0,
       },
     ],
@@ -931,16 +1041,16 @@ const initialProjects: BudgetProject[] = [
       {
         id: "finance-software",
         name: "ซอฟต์แวร์และระบบงาน",
-        amount: 30000,
+        amount: 150000,
         used: 12000,
       },
       {
         id: "finance-equipment",
         name: "อุปกรณ์สำนักงาน",
-        amount: 30000,
+        amount: 150000,
         used: 7500,
       },
-      { id: "finance-training", name: "การฝึกอบรม", amount: 10000, used: 3000 },
+      { id: "finance-training", name: "การฝึกอบรม", amount: 50000, used: 3000 },
     ],
   },
   {
@@ -952,24 +1062,112 @@ const initialProjects: BudgetProject[] = [
       {
         id: "general-equipment",
         name: "อุปกรณ์สำนักงาน",
-        amount: 30000,
+        amount: 444445,
         used: 5000,
       },
       {
         id: "general-business",
         name: "โครงการพัฒนาธุรกิจ",
-        amount: 20000,
+        amount: 296296,
         used: 2500,
       },
       {
         id: "general-marketing",
         name: "การตลาดและประชาสัมพันธ์",
-        amount: 4000,
+        amount: 59259,
         used: 500,
       },
     ],
   },
 ];
+
+const legacySeedProjectBudgets: Record<
+  string,
+  Record<string, number>[]
+> = {
+  "sales-growth": [
+    {
+      "sales-travel": 55000,
+      "sales-training": 35000,
+      "sales-marketing": 40000,
+      "sales-software": 20000,
+      "sales-equipment": 30000,
+      "sales-business": 20000,
+    },
+    {
+      "sales-travel": 67901,
+      "sales-training": 43210,
+      "sales-marketing": 49383,
+      "sales-software": 24691,
+      "sales-equipment": 37037,
+      "sales-business": 24691,
+    },
+    {
+      "sales-travel": 110000,
+      "sales-training": 70000,
+      "sales-marketing": 80000,
+      "sales-software": 40000,
+      "sales-equipment": 60000,
+      "sales-business": 40000,
+    },
+  ],
+  "finance-systems": [
+    {
+      "finance-software": 30000,
+      "finance-equipment": 30000,
+      "finance-training": 10000,
+    },
+    {
+      "finance-software": 37037,
+      "finance-equipment": 37037,
+      "finance-training": 12346,
+    },
+  ],
+  "general-operations": [
+    {
+      "general-equipment": 30000,
+      "general-business": 20000,
+      "general-marketing": 4000,
+    },
+    {
+      "general-equipment": 37037,
+      "general-business": 24691,
+      "general-marketing": 4939,
+    },
+  ],
+};
+
+const migrateSeedProjectBudgets = (project: BudgetProject): BudgetProject => {
+  const legacyCategorySets = legacySeedProjectBudgets[project.id];
+  const updatedProject = initialProjects.find(
+    (initialProject) => initialProject.id === project.id,
+  );
+  if (
+    !legacyCategorySets ||
+    !updatedProject ||
+    !legacyCategorySets.some(
+      (legacyCategories) =>
+        project.categories.length === Object.keys(legacyCategories).length &&
+        project.categories.every(
+          (category) => legacyCategories[category.id] === category.amount,
+        ),
+    )
+  ) {
+    return migrateProjectFiscalYear(project);
+  }
+
+  return {
+    ...project,
+    fiscalYearId: project.fiscalYearId ?? defaultFiscalYear.id,
+    categories: project.categories.map((category) => ({
+      ...category,
+      amount:
+        updatedProject.categories.find(
+          (updatedCategory) => updatedCategory.id === category.id,
+        )?.amount ?? category.amount,
+    })),
+  };
+};
 
 const mockDisplayNames: Record<UserRole, string> = {
   พนักงาน: "วรัญญา พูลสวัสดิ์",
@@ -995,14 +1193,16 @@ const getApprovalPath = (
   limits: ApprovalLimits,
   requesterRole?: UserRole,
 ): ApprovalRole[] => {
+  if (amount < limits.tier1Max) {
+    return ["ฝ่ายการเงิน"];
+  }
+
   const stages: ApprovalRole[] =
-    amount <= limits.tier1Max
+    amount <= limits.tier2Max
       ? ["หัวหน้าแผนก"]
-      : amount <= limits.tier2Max
-        ? ["หัวหน้าแผนก"]
-        : amount <= limits.tier3Max
-          ? ["หัวหน้าแผนก", "ผู้บริหาร"]
-          : ["หัวหน้าแผนก", "ผู้บริหาร", "คณะกรรมการบริหาร"];
+      : amount <= limits.tier3Max
+        ? ["หัวหน้าแผนก", "ผู้บริหาร"]
+        : ["หัวหน้าแผนก", "ผู้บริหาร", "คณะกรรมการบริหาร"];
 
   const approvalPath = stages.filter(
     (stage) =>
@@ -1029,45 +1229,91 @@ const getApprovalStageLabel = (stage: ApprovalRole) => {
 
 const migrateLegacyApprovalWorkflow = (requests: BudgetRequest[]) =>
   requests.map((request) => {
-    const needsApprovalPathUpdate =
-      request.status === "รออนุมัติ" &&
-      !request.approvalPath?.includes("ฝ่ายการเงิน");
-    if (!needsApprovalPathUpdate) return request;
-    const approvalPath = needsApprovalPathUpdate
-      ? getApprovalPath(
-          request.amount,
-          initialApprovalLimits,
-          request.requesterRole,
-        )
-      : request.approvalPath;
+    const approvalPath = getApprovalPath(
+      request.amount,
+      initialApprovalLimits,
+      request.requesterRole,
+    );
+    const approvalPathChanged =
+      request.approvalPath?.length !== approvalPath.length ||
+      approvalPath.some(
+        (stage, index) => request.approvalPath?.[index] !== stage,
+      );
+    if (request.status !== "รออนุมัติ") return request;
+    const approvedStages = new Set(
+      request.approvalHistory
+        ?.filter((entry) => entry.decision === "อนุมัติ")
+        .map((entry) => entry.stage) ?? [],
+    );
     const approvalStage =
-      request.approvalStage &&
-      approvalPath?.includes(request.approvalStage)
-        ? request.approvalStage
-        : approvalPath?.[0];
+      approvalPath.find((stage) => !approvedStages.has(stage)) ??
+      approvalPath[0];
+    if (
+      !approvalPathChanged &&
+      request.approvalStage === approvalStage
+    ) {
+      return request;
+    }
     return {
       ...request,
-      ...(approvalPath
-        ? { approvalPath, approvalStage }
-        : {}),
+      approvalPath,
+      approvalStage,
+    };
+  });
+
+const migrateLegacyPaymentDetails = (requests: BudgetRequest[]) =>
+  requests.map((request) => {
+    if (
+      request.paymentDetails?.method === "เงินโอน" ||
+      request.paymentDetails?.method === "เงินสด"
+    ) {
+      return request;
+    }
+
+    const requestDescription =
+      `${request.title} ${request.category} ${request.purpose}`.toLowerCase();
+    const usesCash =
+      /เดินทาง|แท็กซี่|รถโดยสาร|ค่าอาหาร|อาหารว่าง|รับรอง|ที่พัก|เบี้ยเลี้ยง|ค่าน้ำมัน|เงินสด/.test(
+        requestDescription,
+      );
+
+    return {
+      ...request,
+      paymentDetails: usesCash
+        ? { method: "เงินสด" as const }
+        : { method: "เงินโอน" as const },
     };
   });
 
 const migrateLegacyRequestRoles = (requests: BudgetRequest[]) =>
-  requests.map((request) => ({
-    ...request,
-    requesterRole:
+  requests.map((request) => {
+    const legacyRequesterRole =
       String(request.requesterRole) === "ฝ่ายบัญชี"
         ? "ฝ่ายการเงิน"
-        : request.requesterRole,
-    approvalHistory: request.approvalHistory?.map((entry) => ({
-      ...entry,
-      reviewerRole:
-        String(entry.reviewerRole) === "ฝ่ายบัญชี"
-          ? "ฝ่ายการเงิน"
-          : entry.reviewerRole,
-    })),
-  }));
+        : request.requesterRole;
+    const migratedRequester =
+      request.id === "2569-013"
+        ? { requesterRole: "พนักงาน" as UserRole, requesterUsername: "พนักงาน" }
+        : request.id === "2569-029"
+          ? {
+              requesterRole: "ผู้บริหาร" as UserRole,
+              requesterUsername: "ผู้บริหาร",
+            }
+          : undefined;
+    return {
+      ...request,
+      requesterRole: migratedRequester?.requesterRole ?? legacyRequesterRole,
+      requesterUsername:
+        migratedRequester?.requesterUsername ?? request.requesterUsername,
+      approvalHistory: request.approvalHistory?.map((entry) => ({
+        ...entry,
+        reviewerRole:
+          String(entry.reviewerRole) === "ฝ่ายบัญชี"
+            ? "ฝ่ายการเงิน"
+            : entry.reviewerRole,
+      })),
+    };
+  });
 
 const removeSampleRequestLabels = (requests: BudgetRequest[]) =>
   requests.map((request) => {
@@ -1085,7 +1331,13 @@ const createDemoApprovalHistory = (
   request: BudgetRequest,
 ): ApprovalHistoryEntry[] => {
   if (request.approvalHistory?.length) return request.approvalHistory;
-  if (request.status === "รออนุมัติ") return [];
+  if (
+    request.status === "รออนุมัติ" ||
+    request.status === "ขอแก้ไข" ||
+    request.status === "ยกเลิกแล้ว"
+  ) {
+    return [];
+  }
 
   const path =
     request.approvalPath ??
@@ -1156,7 +1408,10 @@ const getCommittedProjectCategoryAmount = (
   category.used +
   requests
     .reduce((total, request) => {
-      if (request.status === "ไม่อนุมัติ") {
+    if (
+      request.status === "ไม่อนุมัติ" ||
+      request.status === "ยกเลิกแล้ว"
+    ) {
         return total;
       }
       return (
@@ -1170,7 +1425,9 @@ const getBudgetReportCategoryTotals = (
   requests: BudgetRequest[],
 ) => {
   const eligibleRequests = requests.filter(
-    (request) => request.status !== "ไม่อนุมัติ",
+    (request) =>
+      request.status !== "ไม่อนุมัติ" &&
+      request.status !== "ยกเลิกแล้ว",
   );
   const actual = category.used + eligibleRequests
     .filter(
@@ -1286,7 +1543,6 @@ const roleAccess: Record<UserRole, Page[]> = {
     "create",
     "mine",
     "approvals",
-    "budgets",
     "fiscal-settings",
     "budget-report",
     "history",
@@ -1302,15 +1558,12 @@ const roleAccess: Record<UserRole, Page[]> = {
   ],
   คณะกรรมการบริหาร: [
     "overview",
-    "mine",
     "approvals",
     "history",
     "details",
   ],
   แอดมิน: [
     "overview",
-    "create",
-    "mine",
     "approvals",
     "budgets",
     "history",
@@ -1373,6 +1626,61 @@ const pageTitles: Record<Page, { title: string; subtitle: string }> = {
 
 const money = (amount: number) =>
   new Intl.NumberFormat("th-TH", { maximumFractionDigits: 0 }).format(amount);
+
+const getRoleBudgetUsageLimit = (budgetLimit: number) =>
+  Math.floor(budgetLimit * 0.4);
+
+const getRoleDemoUsageTarget = (budgetLimit: number) =>
+  Math.floor(budgetLimit * 0.3);
+
+const maskCitizenId = (value: string) =>
+  value.length > 4
+    ? `${"*".repeat(value.length - 4)}${value.slice(-4)}`
+    : "*".repeat(value.length);
+
+const getPaymentSummary = (request: BudgetRequest) => {
+  const details = request.paymentDetails;
+  if (!details) return "ช่องทางจ่ายยังไม่ระบุ";
+
+  if (details.method === "เงินโอน") {
+    return [
+      "เงินโอน",
+      details.recipientBankAccount
+        ? `บัญชีผู้รับ ${details.recipientBankAccount}`
+        : "บัญชีผู้รับยังไม่ระบุ",
+      request.reimbursementType === "เบิกย้อนหลัง"
+        ? details.transactionReference
+          ? `อ้างอิง ${details.transactionReference}`
+          : "เลขอ้างอิงยังไม่ระบุ"
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+
+  if (details.method === "เงินสด") {
+    return [
+      "เงินสด",
+      details.recipientName
+        ? `ผู้รับ ${details.recipientName}`
+        : "ผู้รับยังไม่ระบุ",
+      request.reimbursementType === "เบิกย้อนหลัง"
+        ? details.voucherNumber
+          ? `ใบสำคัญ ${details.voucherNumber}`
+          : "เลขใบสำคัญยังไม่ระบุ"
+        : "",
+      details.hasSignedReceipt === undefined
+        ? "ลายเซ็นยังไม่ระบุ"
+        : details.hasSignedReceipt
+          ? "มีลายเซ็นรับเงิน"
+          : "ยังไม่มีลายเซ็นรับเงิน",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+
+  return "ช่องทางจ่ายยังไม่ระบุ";
+};
 
 const downloadCsvFile = (rows: string[][], filename: string) => {
   const csv = `\uFEFF${rows
@@ -1485,12 +1793,46 @@ const canDecide = (role: UserRole) =>
   role === "คณะกรรมการบริหาร" ||
   role === "แอดมิน";
 
+const hasPositiveRequestAmount = (request: BudgetRequest) =>
+  Number.isFinite(Number(request.amount)) && Number(request.amount) > 0;
+
+const hasApprovedPriorStages = (
+  request: BudgetRequest,
+  approvalPath: ApprovalRole[],
+  currentStage: ApprovalRole,
+) => {
+  const currentStageIndex = approvalPath.indexOf(currentStage);
+  if (currentStageIndex < 0) return false;
+  if (currentStageIndex === 0) {
+    return (
+      currentStage !== "ฝ่ายการเงิน" ||
+      request.amount < initialApprovalLimits.tier1Max
+    );
+  }
+  const approvedStages = new Set(
+    request.approvalHistory
+      ?.filter((entry) => entry.decision === "อนุมัติ")
+      .map((entry) => entry.stage) ?? [],
+  );
+  return approvalPath
+    .slice(0, currentStageIndex)
+    .every((stage) => approvedStages.has(stage));
+};
+
 const pendingForRole = (requests: BudgetRequest[], role: UserRole) => {
   const approvalRole = role;
   return requests.filter(
     (request) =>
+      hasPositiveRequestAmount(request) &&
       request.status === "รออนุมัติ" &&
-      (approvalRole === "แอดมิน" || request.approvalStage === approvalRole),
+      (approvalRole === "แอดมิน" ||
+        (request.approvalStage === approvalRole &&
+          hasApprovedPriorStages(
+            request,
+            request.approvalPath ??
+              getApprovalPath(request.amount, initialApprovalLimits, request.requesterRole),
+            request.approvalStage,
+          ))),
   );
 };
 
@@ -1514,6 +1856,7 @@ function getHistoryRequestsForRole(
   user: SessionUser,
 ) {
   return requests.filter((request) => {
+    if (!hasPositiveRequestAmount(request)) return false;
     const hasApprovalHistory = Boolean(request.approvalHistory?.length);
     if (user.role === "แอดมิน") {
       return hasApprovalHistory || request.status !== "รออนุมัติ";
@@ -1541,8 +1884,11 @@ const getMyRequestsForRole = (
   projects: BudgetProject[],
   idStart = 100,
 ) => {
+  if (user.role === "คณะกรรมการบริหาร") return [];
+
   const mine = requests.filter(
     (request) =>
+      hasPositiveRequestAmount(request) &&
       request.requesterRole === user.role &&
       request.requesterUsername === user.username,
   );
@@ -1605,11 +1951,26 @@ const getMyRequestsForRole = (
     projects,
     requests,
   ).amount;
-  const existingAmount = mine.reduce((total, request) => total + request.amount, 0);
+  const roleDemoUsageTarget = getRoleDemoUsageTarget(
+    initialRoleRequestLimits[user.role],
+  );
+  const existingAmount = mine
+    .filter(
+      (request) =>
+        request.status !== "ไม่อนุมัติ" &&
+        request.status !== "ยกเลิกแล้ว",
+    )
+    .reduce((total, request) => total + request.amount, 0);
   const slotsToFill = Math.max(0, DEMO_REQUEST_COUNT - mine.length);
-  const remainingAmount = Math.max(0, departmentTotal - existingAmount);
+  const remainingAmount = Math.max(
+    0,
+    Math.min(departmentTotal, roleDemoUsageTarget) - existingAmount,
+  );
   const generatedAmount =
     slotsToFill > 0 ? Math.floor(remainingAmount / slotsToFill) : 0;
+  if (generatedAmount <= 0) {
+    return Array.from(unique.values()).slice(0, DEMO_REQUEST_COUNT);
+  }
 
   for (let index = mine.length; unique.size < DEMO_REQUEST_COUNT; index++) {
     const sequence = index + 1;
@@ -1630,6 +1991,7 @@ const getMyRequestsForRole = (
       purpose: `รายการ${titles[index % titles.length]}เพื่อสนับสนุนการดำเนินงานของ${roleTemplate.department}`,
       requesterRole: user.role,
       requesterUsername: user.username,
+      isDemo: true,
       approvalStage:
         status === "รออนุมัติ"
           ? user.role === "พนักงาน"
@@ -1639,15 +2001,314 @@ const getMyRequestsForRole = (
     });
   }
 
-  return Array.from(unique.values()).slice(0, DEMO_REQUEST_COUNT);
+  return Array.from(unique.values())
+    .filter(hasPositiveRequestAmount)
+    .slice(0, DEMO_REQUEST_COUNT);
+};
+
+const isDemoBudgetRequest = (request: BudgetRequest) =>
+  request.isDemo ||
+  initialDemoRequestIds.has(request.id) ||
+  request.title.endsWith("ประจำงบประมาณ");
+
+const isCommitteeDemoRequest = (request: BudgetRequest) =>
+  request.id === "2569-043";
+
+const capDemoProjectUsage = (
+  requests: BudgetRequest[],
+  projects: BudgetProject[],
+) => {
+  const activeRequests = requests.filter(
+    (request) =>
+      request.status !== "ไม่อนุมัติ" &&
+      request.status !== "ยกเลิกแล้ว",
+  );
+  const demoRequests = activeRequests.filter(isDemoBudgetRequest);
+  const allocationUpdates = new Map<
+    BudgetRequest,
+    ProjectBudgetAllocation[]
+  >();
+  const amountUpdates = new Map<BudgetRequest, number>();
+
+  for (const project of projects) {
+    for (const category of project.categories) {
+      const getCurrentAmount = (request: BudgetRequest) => {
+        const allocations =
+          allocationUpdates.get(request) ?? request.budgetAllocations;
+        if (allocations) {
+          return allocations
+            .filter(
+              (allocation) =>
+                allocation.projectId === project.id &&
+                allocation.category === category.name,
+            )
+            .reduce((total, allocation) => total + allocation.amount, 0);
+        }
+        return request.projectId === project.id &&
+          (request.budgetCategory ?? request.category) === category.name
+          ? (amountUpdates.get(request) ?? request.amount)
+          : 0;
+      };
+      const nonDemoCommitted =
+        category.used +
+        activeRequests
+          .filter((request) => !isDemoBudgetRequest(request))
+          .reduce(
+            (total, request) =>
+              total +
+              getProjectCategoryRequestAmount(request, project, category),
+            0,
+          );
+      const demoContributions = demoRequests
+        .map((request) => ({ request, amount: getCurrentAmount(request) }))
+        .filter((item) => item.amount > 0);
+      const demoCommitted = demoContributions.reduce(
+        (total, item) => total + item.amount,
+        0,
+      );
+      const allowedDemoUsage = Math.max(
+        0,
+        Math.floor(category.amount * 0.9) - nonDemoCommitted,
+      );
+      if (demoCommitted <= allowedDemoUsage) continue;
+
+      for (const { request, amount } of demoContributions) {
+        const allowedAmount = Math.floor(
+          (amount * allowedDemoUsage) / demoCommitted,
+        );
+        const allocations =
+          allocationUpdates.get(request) ?? request.budgetAllocations;
+        if (allocations) {
+          const currentCategoryAmount = allocations
+            .filter(
+              (allocation) =>
+                allocation.projectId === project.id &&
+                allocation.category === category.name,
+            )
+            .reduce((total, allocation) => total + allocation.amount, 0);
+          if (currentCategoryAmount <= 0) continue;
+          const nextAllocations = allocations.map((allocation) => {
+            if (
+              allocation.projectId !== project.id ||
+              allocation.category !== category.name
+            ) {
+              return allocation;
+            }
+            return {
+              ...allocation,
+              amount: Math.floor(
+                (allocation.amount * allowedAmount) / currentCategoryAmount,
+              ),
+            };
+          });
+          allocationUpdates.set(request, nextAllocations);
+        } else {
+          amountUpdates.set(request, allowedAmount);
+        }
+      }
+    }
+  }
+
+  return requests.map((request) => {
+    const budgetAllocations = allocationUpdates.get(request);
+    const amount =
+      amountUpdates.get(request) ??
+      (budgetAllocations
+        ? Math.min(
+            request.amount,
+            budgetAllocations.reduce(
+              (total, allocation) => total + allocation.amount,
+              0,
+            ),
+          )
+        : request.amount);
+    return amount === request.amount && !budgetAllocations
+      ? request
+      : { ...request, amount, budgetAllocations };
+  });
+};
+
+const capDemoRequestUsage = (
+  requests: BudgetRequest[],
+  roleLimits: RoleRequestLimits = initialRoleRequestLimits,
+  projects: BudgetProject[] = initialProjects,
+) => {
+  const usageRequests = requests.filter(
+    (request) =>
+      request.status !== "ไม่อนุมัติ" &&
+      request.status !== "ยกเลิกแล้ว",
+  );
+  const groups = new Map<
+    string,
+    {
+      role: UserRole;
+      username: string;
+      fiscalYearId: string;
+      requests: BudgetRequest[];
+    }
+  >();
+
+  for (const request of usageRequests.filter(isDemoBudgetRequest)) {
+    const username = request.requesterUsername ?? request.requesterRole;
+    const fiscalYearId = request.fiscalYearId ?? defaultFiscalYear.id;
+    const key = `${request.requesterRole}\u0000${username}\u0000${fiscalYearId}`;
+    const group = groups.get(key) ?? {
+      role: request.requesterRole,
+      username,
+      fiscalYearId,
+      requests: [],
+    };
+    group.requests.push(request);
+    groups.set(key, group);
+  }
+
+  const adjustedAmounts = new Map<BudgetRequest, number>();
+  for (const group of groups.values()) {
+    const nonDemoUsage = usageRequests
+      .filter(
+        (request) =>
+          !isDemoBudgetRequest(request) &&
+          request.requesterRole === group.role &&
+          (request.requesterUsername ?? request.requesterRole) ===
+            group.username &&
+          (request.fiscalYearId ?? defaultFiscalYear.id) ===
+            group.fiscalYearId,
+      )
+      .reduce((total, request) => total + request.amount, 0);
+    const scaleRequestsToLimit = (
+      requestsToScale: BudgetRequest[],
+      usageLimit: number,
+    ) => {
+      const currentUsage = requestsToScale.reduce(
+        (total, request) => total + request.amount,
+        0,
+      );
+      if (currentUsage <= usageLimit) return;
+
+      const scaledAmounts = requestsToScale.map((request) => {
+        const exactAmount = (request.amount * usageLimit) / currentUsage;
+        return {
+          request,
+          amount: Math.floor(exactAmount),
+          remainder: exactAmount - Math.floor(exactAmount),
+        };
+      });
+      let remainingAmount =
+        usageLimit -
+        scaledAmounts.reduce((total, item) => total + item.amount, 0);
+      for (const item of [...scaledAmounts].sort(
+        (first, second) => second.remainder - first.remainder,
+      )) {
+        if (remainingAmount <= 0) break;
+        item.amount += 1;
+        remainingAmount -= 1;
+      }
+      for (const item of scaledAmounts) {
+        adjustedAmounts.set(item.request, item.amount);
+      }
+    };
+    const protectedRequests = group.requests.filter(isCommitteeDemoRequest);
+    const flexibleRequests = group.requests.filter(
+      (request) => !isCommitteeDemoRequest(request),
+    );
+    const nonDemoAvailableUsage = Math.max(
+      0,
+      getRoleBudgetUsageLimit(roleLimits[group.role]) - nonDemoUsage,
+    );
+    const protectedUsage = protectedRequests.reduce(
+      (total, request) => total + request.amount,
+      0,
+    );
+    const allowedProtectedUsage = Math.min(
+      protectedUsage,
+      nonDemoAvailableUsage,
+    );
+    scaleRequestsToLimit(protectedRequests, allowedProtectedUsage);
+    const allowedFlexibleUsage = Math.max(
+      0,
+      Math.min(
+        getRoleDemoUsageTarget(roleLimits[group.role]),
+        nonDemoAvailableUsage,
+      ) - allowedProtectedUsage,
+    );
+    scaleRequestsToLimit(flexibleRequests, allowedFlexibleUsage);
+  }
+
+  const roleCappedRequests = requests
+    .map((request) => {
+      const amount = adjustedAmounts.get(request);
+      if (amount === undefined) return request;
+      const allocationTotal =
+        request.budgetAllocations?.reduce(
+          (total, allocation) => total + allocation.amount,
+          0,
+        ) ?? 0;
+      if (!request.budgetAllocations?.length || request.amount <= 0) {
+        return { ...request, amount };
+      }
+
+      const targetAllocationTotal = Math.min(
+        amount,
+        Math.round((allocationTotal * amount) / request.amount),
+      );
+      const scaledAllocations = request.budgetAllocations.map(
+        (allocation, index) => {
+          const exactAmount =
+            allocationTotal > 0
+              ? (allocation.amount * targetAllocationTotal) / allocationTotal
+              : 0;
+          return {
+            index,
+            amount: Math.floor(exactAmount),
+            remainder: exactAmount - Math.floor(exactAmount),
+          };
+        },
+      );
+      let allocationRemainder =
+        targetAllocationTotal -
+        scaledAllocations.reduce(
+          (total, allocation) => total + allocation.amount,
+          0,
+        );
+      for (const allocation of [...scaledAllocations].sort(
+        (first, second) => second.remainder - first.remainder,
+      )) {
+        if (allocationRemainder <= 0) break;
+        allocation.amount += 1;
+        allocationRemainder -= 1;
+      }
+      const allocationAmounts = new Map(
+        scaledAllocations.map((allocation) => [
+          allocation.index,
+          allocation.amount,
+        ]),
+      );
+      return {
+        ...request,
+        amount,
+        budgetAllocations: request.budgetAllocations.map(
+          (allocation, index) => ({
+            ...allocation,
+            amount: allocationAmounts.get(index) ?? 0,
+          }),
+        ),
+      };
+    })
+    .filter((request) => !isDemoBudgetRequest(request) || request.amount > 0);
+  return capDemoProjectUsage(roleCappedRequests, projects).filter(
+    (request) => !isDemoBudgetRequest(request) || request.amount > 0,
+  );
 };
 
 const seedDemoRequestsForAllUsers = (
   requests: BudgetRequest[],
   projects: BudgetProject[],
-) =>
-  normalizeRequestApprovalHistory(
-    roles.reduce<BudgetRequest[]>((current, role, roleIndex) => {
+  roleLimits: RoleRequestLimits = initialRoleRequestLimits,
+) => {
+  const seededRequests = roles.reduce<BudgetRequest[]>(
+    (current, role, roleIndex) => {
+      if (role === "คณะกรรมการบริหาร") return current;
+
       const user: SessionUser = {
         username: role,
         role,
@@ -1665,14 +2326,51 @@ const seedDemoRequestsForAllUsers = (
         ...current,
         ...roleRequests.filter((request) => !existingIds.has(request.id)),
       ];
-    }, requests),
+    },
+    requests.filter(hasPositiveRequestAmount),
   );
+  const markedRequests = seededRequests.map((request) =>
+    isDemoBudgetRequest(request) ? { ...request, isDemo: true } : request,
+  );
+  const cappedRequests = capDemoRequestUsage(
+    markedRequests,
+    roleLimits,
+    projects,
+  );
+  const requestsWithEvidence = cappedRequests.map((request) => {
+    if (!isDemoBudgetRequest(request)) return request;
+    const demoEvidence = createDemoEvidence(request);
+    const attachments = request.attachments ?? [];
+    const hasDemoEvidence = attachments.some(
+      (attachment) => attachment.name === demoEvidence.name,
+    );
+    const hasUsableAttachment = attachments.some(
+      (attachment) =>
+        Boolean(attachment.dataUrl) ||
+        (typeof Blob !== "undefined" && attachment.file instanceof Blob),
+    );
+    if (hasDemoEvidence) {
+      return {
+        ...request,
+        attachments: attachments.map((attachment) =>
+          attachment.name === demoEvidence.name ? demoEvidence : attachment,
+        ),
+      };
+    }
+    return hasUsableAttachment
+      ? request
+      : { ...request, attachments: [demoEvidence] };
+  });
+  return normalizeRequestApprovalHistory(requestsWithEvidence);
+};
 
 function StatusPill({ status }: { status: RequestStatus }) {
   const icon =
     status === "อนุมัติแล้ว" ? (
       <CircleCheck size={14} />
     ) : status === "ไม่อนุมัติ" ? (
+      <XCircle size={14} />
+    ) : status === "ยกเลิกแล้ว" ? (
       <XCircle size={14} />
     ) : status === "กำลังดำเนินการ" ? (
       <ArrowUpRight size={14} />
@@ -1691,6 +2389,8 @@ function StatusPill({ status }: { status: RequestStatus }) {
 function statusClass(status: RequestStatus) {
   if (status === "อนุมัติแล้ว") return "is-approved";
   if (status === "ไม่อนุมัติ") return "is-rejected";
+  if (status === "ยกเลิกแล้ว") return "is-cancelled";
+  if (status === "ขอแก้ไข") return "is-revision";
   if (status === "กำลังดำเนินการ") return "is-active";
   return "is-pending";
 }
@@ -2256,13 +2956,54 @@ function App() {
       return [];
     }
   });
+  const [projects, setProjects] = useState<BudgetProject[]>(() => {
+    try {
+      const saved = window.localStorage.getItem("budgetflow.projects.v2");
+      if (!saved) return initialProjects;
+      const savedProjects = (JSON.parse(saved) as BudgetProject[]).map(
+        migrateSeedProjectBudgets,
+      );
+      const savedIds = new Set(savedProjects.map((project) => project.id));
+      return [
+        ...savedProjects,
+        ...initialProjects
+          .filter((project) => !savedIds.has(project.id))
+          .map(migrateProjectFiscalYear),
+      ];
+    } catch {
+      return initialProjects;
+    }
+  });
+  const [roleRequestLimits, setRoleRequestLimits] =
+    useState<RoleRequestLimits>(() => {
+      try {
+        const saved =
+          window.localStorage.getItem("budgetflow.roleRequestLimits.v2") ??
+          window.localStorage.getItem("budgetflow.roleRequestLimits.v1");
+        if (saved) {
+          const limits = JSON.parse(saved) as RoleRequestLimits;
+          if (roles.every((role) => Number(limits[role]) > 0)) {
+            return migrateRoleRequestLimits(limits);
+          }
+        }
+      } catch {
+        // Use defaults if saved role limits are invalid.
+      }
+      return initialRoleRequestLimits;
+    });
   const [requests, setRequests] = useState<BudgetRequest[]>(() => {
     try {
       const saved = window.localStorage.getItem("budgetflow.requests.v2");
       if (!saved) {
         return migrateLegacyApprovalWorkflow(
-          migrateRequestFiscalYear(
-            seedDemoRequestsForAllUsers(initialRequests, initialProjects),
+          migrateLegacyPaymentDetails(
+            migrateRequestFiscalYear(
+              seedDemoRequestsForAllUsers(
+                initialRequests,
+                projects,
+                roleRequestLimits,
+              ),
+            ),
           ),
         );
       }
@@ -2283,20 +3024,29 @@ function App() {
       );
       const savedIds = new Set(savedRequests.map((request) => request.id));
       return migrateLegacyApprovalWorkflow(
-        migrateRequestFiscalYear(
-          seedDemoRequestsForAllUsers(
-            [
-              ...savedRequests,
-              ...initialRequests.filter((request) => !savedIds.has(request.id)),
-            ],
-            initialProjects,
+        migrateLegacyPaymentDetails(
+          migrateRequestFiscalYear(
+            seedDemoRequestsForAllUsers(
+              [
+                ...savedRequests,
+                ...initialRequests.filter((request) => !savedIds.has(request.id)),
+              ],
+              projects,
+              roleRequestLimits,
+            ),
           ),
         ),
       );
     } catch {
       return migrateLegacyApprovalWorkflow(
-        migrateRequestFiscalYear(
-          seedDemoRequestsForAllUsers(initialRequests, initialProjects),
+        migrateLegacyPaymentDetails(
+          migrateRequestFiscalYear(
+            seedDemoRequestsForAllUsers(
+              initialRequests,
+              projects,
+              roleRequestLimits,
+            ),
+          ),
         ),
       );
     }
@@ -2308,28 +3058,13 @@ function App() {
   const [statusFilter, setStatusFilter] = useState("ทั้งหมด");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [modal, setModal] = useState<"approve" | "reject" | null>(null);
+  const [modal, setModal] = useState<
+    "approve" | "reject" | "revise" | null
+  >(null);
+  const [editingRequestId, setEditingRequestId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [noticeIsError, setNoticeIsError] = useState(false);
   const [decisionNote, setDecisionNote] = useState("");
-  const [projects, setProjects] = useState<BudgetProject[]>(() => {
-    try {
-      const saved = window.localStorage.getItem("budgetflow.projects.v2");
-      if (!saved) return initialProjects;
-      const savedProjects = (JSON.parse(saved) as BudgetProject[]).map(
-        migrateProjectFiscalYear,
-      );
-      const savedIds = new Set(savedProjects.map((project) => project.id));
-      return [
-        ...savedProjects,
-        ...initialProjects
-          .filter((project) => !savedIds.has(project.id))
-          .map(migrateProjectFiscalYear),
-      ];
-    } catch {
-      return initialProjects;
-    }
-  });
   const [approvalLimits, setApprovalLimits] = useState<ApprovalLimits>(() => {
     try {
       const saved = window.localStorage.getItem(
@@ -2349,21 +3084,6 @@ function App() {
     }
     return initialApprovalLimits;
   });
-  const [roleRequestLimits, setRoleRequestLimits] =
-    useState<RoleRequestLimits>(() => {
-      try {
-        const saved = window.localStorage.getItem(
-          "budgetflow.roleRequestLimits.v1",
-        );
-        if (saved) {
-          const limits = JSON.parse(saved) as RoleRequestLimits;
-          if (roles.every((role) => Number(limits[role]) > 0)) return limits;
-        }
-      } catch {
-        // Use defaults if saved role limits are invalid.
-      }
-      return initialRoleRequestLimits;
-    });
   const [requestDateBounds, setRequestDateBounds] = useState({
     today: "",
     yesterday: "",
@@ -2380,6 +3100,14 @@ function App() {
     urgency: "ปกติ",
     urgencyReason: "",
     reimbursementType: "เบิกล่วงหน้า",
+    paymentMethod: "เงินโอน",
+    transactionReference: "",
+    recipientBankAccount: "",
+    cashRecipientName: "",
+    cashVoucherNumber: "",
+    cashCitizenId: "",
+    cashCitizenIdLast4: "",
+    cashHasSignedReceipt: false,
     projectId: "",
     attachments: [],
   });
@@ -2433,9 +3161,14 @@ function App() {
     );
   }, [approvalLimits]);
   useEffect(() => {
+    const migratedLimits = JSON.stringify(roleRequestLimits);
     window.localStorage.setItem(
       "budgetflow.roleRequestLimits.v1",
-      JSON.stringify(roleRequestLimits),
+      migratedLimits,
+    );
+    window.localStorage.setItem(
+      "budgetflow.roleRequestLimits.v2",
+      migratedLimits,
     );
   }, [roleRequestLimits]);
   const selectedRequest =
@@ -2497,6 +3230,7 @@ function App() {
     setNotice("");
     setStatusFilter("ทั้งหมด");
     if (nextPage === "create") {
+      setEditingRequestId(null);
       const today = new Date();
       const yesterday = new Date(today);
       yesterday.setDate(yesterday.getDate() - 1);
@@ -2543,6 +3277,75 @@ function App() {
     setSelectedRequestId(request.id);
     setReturnPage(page === "details" ? "mine" : page);
     setPage("details");
+    setNotice("");
+  };
+
+  const startRequestEdit = (request: BudgetRequest) => {
+    if (
+      !user ||
+      request.requesterUsername !== user.username ||
+      (request.status !== "รออนุมัติ" && request.status !== "ขอแก้ไข") ||
+      isRequestReadOnly(request) ||
+      !roleAccess[user.role].includes("create")
+    ) {
+      showNotice("คำขอนี้ยังไม่พร้อมให้แก้ไข", "error");
+      return;
+    }
+    const today = new Date();
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+    setRequestDateBounds({
+      today: formatLocalDateInputValue(today),
+      yesterday: formatLocalDateInputValue(yesterday),
+    });
+    setEditingRequestId(request.id);
+    const isOtherCategory = request.budgetCategory === OTHER_CATEGORY_VALUE;
+    setForm({
+      title: request.title,
+      projectName: request.projectName ?? "",
+      category: isOtherCategory
+        ? OTHER_CATEGORY_VALUE
+        : request.budgetCategory ?? request.category,
+      customCategory: isOtherCategory ? request.category : "",
+      isOtherCategory,
+      amount: String(request.amount),
+      purpose: request.purpose,
+      requestedDate: request.requestedDate ?? "",
+      urgency: request.urgency ?? "ปกติ",
+      urgencyReason: request.urgencyReason ?? "",
+      reimbursementType: request.reimbursementType ?? "เบิกล่วงหน้า",
+      paymentMethod:
+        request.paymentDetails?.method === "เงินสด" ? "เงินสด" : "เงินโอน",
+      transactionReference:
+        request.paymentDetails?.method === "เงินโอน"
+          ? request.paymentDetails.transactionReference ?? ""
+          : "",
+      recipientBankAccount:
+        request.paymentDetails?.method === "เงินโอน"
+          ? (request.paymentDetails.recipientBankAccount ?? "")
+          : "",
+      cashRecipientName:
+        request.paymentDetails?.method === "เงินสด"
+          ? (request.paymentDetails.recipientName ?? "")
+          : "",
+      cashVoucherNumber:
+        request.paymentDetails?.method === "เงินสด"
+          ? request.paymentDetails.voucherNumber ?? ""
+          : "",
+      cashCitizenId: "",
+      cashCitizenIdLast4:
+        request.paymentDetails?.method === "เงินสด"
+          ? request.paymentDetails.citizenIdLast4 ?? ""
+          : "",
+      cashHasSignedReceipt:
+        request.paymentDetails?.method === "เงินสด"
+          ? request.paymentDetails.hasSignedReceipt ?? false
+          : false,
+      projectId: request.projectId ?? "",
+      attachments: request.attachments ?? [],
+    });
+    setPage("create");
+    setMobileNavOpen(false);
     setNotice("");
   };
 
@@ -2667,6 +3470,30 @@ function App() {
       },
       ...current,
     ]);
+  };
+
+  const cancelOwnRequest = (request: BudgetRequest) => {
+    if (
+      !user ||
+      request.requesterUsername !== user.username ||
+      (request.status !== "รออนุมัติ" && request.status !== "ขอแก้ไข") ||
+      isRequestReadOnly(request) ||
+      !roleAccess[user.role].includes("create")
+    ) {
+      showNotice("คำขอนี้ไม่สามารถยกเลิกได้", "error");
+      return;
+    }
+    if (!window.confirm(`ยืนยันยกเลิกคำขอ ${request.id} หรือไม่?`)) return;
+
+    setRequests((current) =>
+      current.map((item) =>
+        item.id === request.id
+          ? { ...item, status: "ยกเลิกแล้ว" }
+          : item,
+      ),
+    );
+    recordUserActivity(`ยกเลิกคำขอ ${request.id}: ${request.title}`);
+    showNotice(`ยกเลิกคำขอ ${request.id} เรียบร้อยแล้ว`);
   };
 
   const addManagedUser = (account: UserAccount) => {
@@ -2795,6 +3622,7 @@ function App() {
     setMobileNavOpen(false);
     setProfileOpen(false);
     setModal(null);
+    setEditingRequestId(null);
     setNotice("");
     setDecisionNote("");
   };
@@ -2805,18 +3633,41 @@ function App() {
       showNotice("บทบาทของคุณไม่มีสิทธิ์สร้างคำขอ");
       return;
     }
+    if (
+      form.paymentMethod === "เงินสด" &&
+      ((!form.cashCitizenIdLast4 && !/^[0-9]{13}$/.test(form.cashCitizenId)) ||
+        (form.cashCitizenId.length > 0 &&
+          !/^[0-9]{13}$/.test(form.cashCitizenId)))
+    ) {
+      showNotice("กรุณากรอกเลขบัตรประชาชนให้ครบ 13 หลัก");
+      return;
+    }
+    const requestedAmount = Number(form.amount);
+    if (!Number.isSafeInteger(requestedAmount) || requestedAmount <= 0) {
+      showNotice("จำนวนเงินต้องเป็นจำนวนเต็มมากกว่า 0");
+      return;
+    }
     const roleBudget = roleRequestLimits[user.role];
-    const roleBudgetUsed = requests
+    const roleBudgetUsageLimit = getRoleBudgetUsageLimit(roleBudget);
+    const requestToEdit = editingRequestId
+      ? requests.find((request) => request.id === editingRequestId)
+      : undefined;
+    const activeFiscalRequests = getRequestsInFiscalYear(
+      requests,
+      selectedFiscalYear,
+    ).filter((request) => request.id !== editingRequestId);
+    const roleBudgetUsed = activeFiscalRequests
       .filter(
         (request) =>
           request.requesterRole === user.role &&
           request.requesterUsername === user.username &&
-          request.status !== "ไม่อนุมัติ",
+          request.status !== "ไม่อนุมัติ" &&
+          request.status !== "ยกเลิกแล้ว",
       )
       .reduce((total, request) => total + request.amount, 0);
-    if (roleBudgetUsed + Number(form.amount) > roleBudget) {
+    if (roleBudgetUsed + requestedAmount > roleBudgetUsageLimit) {
       showNotice(
-        `งบประมาณของบทบาท${user.role}เกินวงเงิน ฿${money(roleBudget)} (ใช้ไปแล้ว ฿${money(roleBudgetUsed)})`,
+        `ยอดใช้สะสมของบัญชีนี้เกินเพดาน 40% ของวงเงินบทบาท ฿${money(roleBudgetUsageLimit)} (ใช้ไปแล้ว ฿${money(roleBudgetUsed)})`,
       );
       return;
     }
@@ -2843,10 +3694,6 @@ function App() {
     const activeFiscalProjects = projects.filter(
       (project) => project.fiscalYearId === selectedFiscalYear.id,
     );
-    const activeFiscalRequests = getRequestsInFiscalYear(
-      requests,
-      selectedFiscalYear,
-    );
     const projectName = form.projectName.trim();
     if (!projectName) {
       showNotice("กรุณาระบุชื่อโครงการ");
@@ -2872,13 +3719,13 @@ function App() {
           activeFiscalProjects,
           activeFiscalRequests,
         );
-    if (Number(form.amount) > categoryBudget.remaining) {
+    if (requestedAmount > categoryBudget.remaining) {
       showNotice(
         `วงเงินคงเหลือในหมวดนี้ไม่เพียงพอ (คงเหลือ ฿${money(categoryBudget.remaining)})`,
       );
       return;
     }
-    let remainingToAllocate = Number(form.amount);
+    let remainingToAllocate = requestedAmount;
     const budgetAllocations: ProjectBudgetAllocation[] = [];
     for (const project of activeFiscalProjects.filter(
       (item) => item.department === user.department,
@@ -2910,34 +3757,46 @@ function App() {
       }
     }
     const requesterRole: UserRole = user.role;
-    const approvalPath = getApprovalPath(
-      Number(form.amount),
-      approvalLimits,
-      requesterRole,
-    );
+    const amountChanged = requestToEdit?.amount !== requestedAmount;
+    const resetApprovalWorkflow = requestToEdit?.status === "รออนุมัติ";
+    const approvalPath =
+      requestToEdit && !amountChanged && !resetApprovalWorkflow
+        ? requestToEdit.approvalPath ??
+          getApprovalPath(requestedAmount, approvalLimits, requesterRole)
+        : getApprovalPath(requestedAmount, approvalLimits, requesterRole);
     const request: BudgetRequest = {
-      id: `2569-${String(
-        Math.max(...requests.map((item) => Number(item.id.split("-")[1])), 24) +
-          1,
-      ).padStart(3, "0")}`,
+      id:
+        requestToEdit?.id ??
+        `2569-${String(
+          Math.max(...requests.map((item) => Number(item.id.split("-")[1])), 24) +
+            1,
+        ).padStart(3, "0")}`,
       title: form.title,
       department: user.department,
       category: categoryName,
       budgetCategory: form.category,
       budgetAllocations,
-      amount: Number(form.amount),
-      date: new Intl.DateTimeFormat("th-TH", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      }).format(new Date()),
+      amount: requestedAmount,
+      date:
+        requestToEdit?.date ??
+        new Intl.DateTimeFormat("th-TH", {
+          day: "numeric",
+          month: "short",
+          year: "numeric",
+        }).format(new Date()),
       status: "รออนุมัติ",
       purpose: form.purpose,
       requesterRole,
       requesterUsername: user.username,
-      approvalStage: approvalPath[0],
+      approvalStage:
+        requestToEdit && !amountChanged && !resetApprovalWorkflow
+          ? requestToEdit.approvalStage ?? approvalPath[0]
+          : approvalPath[0],
       approvalPath,
-      approvalHistory: [],
+      approvalHistory: resetApprovalWorkflow
+        ? []
+        : requestToEdit?.approvalHistory ?? [],
+      isDemo: requestToEdit?.isDemo,
       requestedDate: form.requestedDate || undefined,
       urgency: form.urgency,
       urgencyReason:
@@ -2947,11 +3806,38 @@ function App() {
       reimbursementType: form.reimbursementType,
       projectId: undefined,
       projectName,
-      fiscalYearId: selectedFiscalYear.id,
+      fiscalYearId: requestToEdit?.fiscalYearId ?? selectedFiscalYear.id,
+      paymentDetails:
+        form.paymentMethod === "เงินโอน"
+          ? {
+              method: "เงินโอน",
+              transactionReference:
+                form.reimbursementType === "เบิกย้อนหลัง"
+                  ? form.transactionReference.trim()
+                  : undefined,
+              recipientBankAccount: form.recipientBankAccount.trim(),
+            }
+          : {
+              method: "เงินสด",
+              recipientName: form.cashRecipientName.trim(),
+              voucherNumber:
+                form.reimbursementType === "เบิกย้อนหลัง"
+                  ? form.cashVoucherNumber.trim()
+                  : undefined,
+              citizenIdLast4: form.cashCitizenId
+                ? form.cashCitizenId.slice(-4)
+                : form.cashCitizenIdLast4,
+              hasSignedReceipt: form.cashHasSignedReceipt,
+            },
       attachments: form.attachments,
     };
-    setRequests((current) => [request, ...current]);
+    setRequests((current) =>
+      editingRequestId
+        ? current.map((item) => (item.id === editingRequestId ? request : item))
+        : [request, ...current],
+    );
     setSelectedRequestId(request.id);
+    setEditingRequestId(null);
     setForm({
       title: "",
       projectName: "",
@@ -2964,11 +3850,23 @@ function App() {
       urgency: "ปกติ",
       urgencyReason: "",
       reimbursementType: "เบิกล่วงหน้า",
+      paymentMethod: "เงินโอน",
+      transactionReference: "",
+      recipientBankAccount: "",
+      cashRecipientName: "",
+      cashVoucherNumber: "",
+      cashCitizenId: "",
+      cashCitizenIdLast4: "",
+      cashHasSignedReceipt: false,
       projectId: "",
       attachments: [],
     });
     setPage("mine");
-    showNotice("ส่งคำขอเรียบร้อยแล้ว");
+    showNotice(
+      requestToEdit
+        ? "แก้ไขคำขอและส่งกลับเพื่อพิจารณาเรียบร้อยแล้ว"
+        : "ส่งคำขอเรียบร้อยแล้ว",
+    );
   };
 
   const completeDecision = () => {
@@ -2998,6 +3896,15 @@ function App() {
       showNotice("บทบาทของคุณไม่มีสิทธิ์พิจารณาคำขอ");
       return;
     }
+    const currentStage = requestToDecide.approvalStage;
+    if (
+      !currentStage ||
+      !hasApprovedPriorStages(requestToDecide, approvalPath, currentStage)
+    ) {
+      setModal(null);
+      showNotice("ต้องได้รับอนุมัติจากบทบาทก่อนหน้าตามลำดับก่อน", "error");
+      return;
+    }
     if (isRequestReadOnly(requestToDecide)) {
       setModal(null);
       showNotice("คำขอในปีงบประมาณที่ปิดแล้วเป็นข้อมูลอ่านอย่างเดียว", "error");
@@ -3011,19 +3918,30 @@ function App() {
         ? nextStage
           ? "รออนุมัติ"
           : "อนุมัติแล้ว"
-        : "ไม่อนุมัติ";
+        : modal === "revise"
+          ? "ขอแก้ไข"
+          : "ไม่อนุมัติ";
     const approvalHistoryEntry: ApprovalHistoryEntry = {
       stage: requestToDecide.approvalStage as ApprovalRole,
       reviewerRole: user.role,
       reviewerName: user.displayName,
-      decision: modal === "approve" ? "อนุมัติ" : "ไม่อนุมัติ",
+      decision:
+        modal === "approve"
+          ? "อนุมัติ"
+          : modal === "revise"
+            ? "แก้ไข"
+            : "ไม่อนุมัติ",
       decidedAt: new Intl.DateTimeFormat("th-TH", {
         dateStyle: "medium",
         timeStyle: "short",
       }).format(new Date()),
       note:
         decisionNote.trim() ||
-        (modal === "approve" ? "อนุมัติตามขั้นตอน" : "ไม่อนุมัติตามขั้นตอน"),
+        modal === "approve"
+          ? "อนุมัติตามขั้นตอน"
+          : modal === "revise"
+            ? "กรุณาแก้ไขรายละเอียดคำขอตามหมายเหตุ"
+            : "ไม่อนุมัติตามขั้นตอน",
     };
 
     setRequests((current) =>
@@ -3050,6 +3968,8 @@ function App() {
     showNotice(
       nextStatus === "ไม่อนุมัติ"
         ? "บันทึกผลไม่อนุมัติเรียบร้อยแล้ว"
+        : nextStatus === "ขอแก้ไข"
+          ? "ส่งคำขอกลับให้ผู้ขอแก้ไขเรียบร้อยแล้ว"
         : nextStage
           ? `อนุมัติแล้วและส่งต่อไปยัง${getApprovalStageLabel(nextStage)}`
           : "บันทึกผลอนุมัติขั้นสุดท้ายเรียบร้อยแล้ว",
@@ -3331,11 +4251,15 @@ function App() {
             <Overview
               myRequests={myRequests}
               role={user.role}
+              requesterUsername={user.username}
+              roleBudgetLimit={roleRequestLimits[user.role]}
               department={user.department}
               projects={projects.filter(
                 (project) =>
-                  project.department === user.department &&
-                  project.fiscalYearId === selectedFiscalYear.id,
+                  project.fiscalYearId === selectedFiscalYear.id &&
+                  (user.role === "คณะกรรมการบริหาร" ||
+                    user.role === "แอดมิน" ||
+                    project.department === user.department),
               )}
               requests={fiscalYearRequests}
               onOpen={openDetails}
@@ -3359,12 +4283,16 @@ function App() {
                 requests={fiscalYearRequests}
                 approvalLimits={approvalLimits}
                 requesterRole={user.role}
+                requesterUsername={user.username}
                 roleBudgetLimit={roleRequestLimits[user.role]}
                 dateBounds={requestDateBounds}
                 setForm={setForm}
                 onSubmit={submitRequest}
                 onDateInvalid={notifyRequestedDateError}
-                onCancel={() => navigate("mine")}
+                onCancel={() => {
+                  setEditingRequestId(null);
+                  navigate("mine");
+                }}
               />
             ))}
           {page === "mine" && (
@@ -3373,6 +4301,24 @@ function App() {
               statusFilter={statusFilter}
               setStatusFilter={setStatusFilter}
               onOpen={openDetails}
+              onEditRequest={startRequestEdit}
+              onCancelRequest={cancelOwnRequest}
+              canEditRequest={(request) =>
+                user.role !== "คณะกรรมการบริหาร" &&
+                roleAccess[user.role].includes("create") &&
+                request.requesterUsername === user.username &&
+                (request.status === "รออนุมัติ" ||
+                  request.status === "ขอแก้ไข") &&
+                !isRequestReadOnly(request)
+              }
+              canCancelRequest={(request) =>
+                user.role !== "คณะกรรมการบริหาร" &&
+                roleAccess[user.role].includes("create") &&
+                request.requesterUsername === user.username &&
+                (request.status === "รออนุมัติ" ||
+                  request.status === "ขอแก้ไข") &&
+                !isRequestReadOnly(request)
+              }
               title="คำขอของฉัน"
               description="ติดตามคำขอที่คุณส่ง"
             />
@@ -3412,7 +4358,7 @@ function App() {
               requests={fiscalYearRequests}
               fiscalYears={fiscalYears}
               selectedFiscalYearId={selectedFiscalYear.id}
-              canManage={user.role === "แอดมิน"}
+              canManage={false}
               onCreateProject={(project) =>
                 setProjects((current) => [...current, project])
               }
@@ -3460,7 +4406,6 @@ function App() {
           {page === "history" && (
             <HistoryPage
               requests={historyRequests}
-              auditEvents={auditEvents}
               statusFilter={statusFilter}
               setStatusFilter={setStatusFilter}
               onOpen={openDetails}
@@ -3516,6 +4461,16 @@ function App() {
               isReadOnly={isRequestReadOnly(selectedRequest)}
               onApprove={() => setModal("approve")}
               onReject={() => setModal("reject")}
+              onRequestRevision={() => setModal("revise")}
+              onEditRequest={() => startRequestEdit(selectedRequest)}
+              canEditRequest={
+                user.role !== "คณะกรรมการบริหาร" &&
+                roleAccess[user.role].includes("create") &&
+                selectedRequest.requesterUsername === user.username &&
+                (selectedRequest.status === "รออนุมัติ" ||
+                  selectedRequest.status === "ขอแก้ไข") &&
+                !isRequestReadOnly(selectedRequest)
+              }
               canDecide={
                 canDecide(user.role) &&
                 !isRequestReadOnly(selectedRequest) &&
@@ -3556,6 +4511,8 @@ function App() {
 function Overview({
   myRequests,
   role,
+  requesterUsername,
+  roleBudgetLimit,
   department,
   projects,
   requests,
@@ -3564,33 +4521,97 @@ function Overview({
 }: {
   myRequests: BudgetRequest[];
   role: UserRole;
+  requesterUsername: string;
+  roleBudgetLimit: number;
   department: string;
   projects: BudgetProject[];
   requests: BudgetRequest[];
   onOpen: (request: BudgetRequest) => void;
   onNavigate: (page: Page) => void;
 }) {
-  const totalBudget = projects.reduce(
-    (total, project) =>
-      total +
-      project.categories.reduce(
-        (projectTotal, category) => projectTotal + category.amount,
+  const hasPersonalBudget =
+    role !== "คณะกรรมการบริหาร" && role !== "แอดมิน";
+  const personalBudgetUsed = requests
+    .filter(
+      (request) =>
+        request.requesterRole === role &&
+        request.requesterUsername === requesterUsername &&
+        request.status !== "ไม่อนุมัติ" &&
+        request.status !== "ยกเลิกแล้ว",
+    )
+    .reduce((total, request) => total + request.amount, 0);
+  const totalBudget = hasPersonalBudget
+    ? roleBudgetLimit
+    : projects.reduce(
+        (total, project) =>
+          total +
+          project.categories.reduce(
+            (projectTotal, category) => projectTotal + category.amount,
+            0,
+          ),
         0,
-      ),
-    0,
-  );
-  const committedBudget = projects.reduce(
-    (total, project) =>
-      total +
-      project.categories.reduce(
-        (projectTotal, category) =>
-          projectTotal +
-          getCommittedProjectCategoryAmount(project, category, requests),
+      );
+  const committedBudget = hasPersonalBudget
+    ? personalBudgetUsed
+    : projects.reduce(
+        (total, project) =>
+          total +
+          project.categories.reduce(
+            (projectTotal, category) =>
+              projectTotal +
+              getCommittedProjectCategoryAmount(project, category, requests),
+            0,
+          ),
         0,
-      ),
-    0,
-  );
+      );
   const remainingBudget = Math.max(0, totalBudget - committedBudget);
+  const committeeProjectSummaries =
+    role === "คณะกรรมการบริหาร" || role === "แอดมิน"
+      ? projects.map((project) => {
+          const categories = project.categories.map((category) =>
+            getBudgetReportCategoryTotals(project, category, requests),
+          );
+          const budget = categories.reduce(
+            (total, category) => total + category.budget,
+            0,
+          );
+          const actual = categories.reduce(
+            (total, category) => total + category.actual,
+            0,
+          );
+          const reserved = categories.reduce(
+            (total, category) => total + category.reserved,
+            0,
+          );
+          const remaining = budget - actual - reserved;
+          return {
+            project,
+            budget,
+            actual,
+            reserved,
+            remaining,
+            utilization:
+              budget > 0
+                ? Math.round(((actual + reserved) / budget) * 100)
+                : actual + reserved > 0
+                  ? Number.POSITIVE_INFINITY
+                  : 0,
+          };
+        })
+      : [];
+  const committeeBudget = committeeProjectSummaries.reduce(
+    (total, project) => total + project.budget,
+    0,
+  );
+  const committeeActual = committeeProjectSummaries.reduce(
+    (total, project) => total + project.actual,
+    0,
+  );
+  const committeeReserved = committeeProjectSummaries.reduce(
+    (total, project) => total + project.reserved,
+    0,
+  );
+  const committeeRemaining = committeeBudget - committeeActual - committeeReserved;
   const pendingCount = myRequests.filter(
     (request) => request.status === "รออนุมัติ",
   ).length;
@@ -3603,38 +4624,240 @@ function Overview({
   const rejectedCount = myRequests.filter(
     (request) => request.status === "ไม่อนุมัติ",
   ).length;
+  const cancelledCount = myRequests.filter(
+    (request) => request.status === "ยกเลิกแล้ว",
+  ).length;
+  const committeePendingRequests =
+    role === "คณะกรรมการบริหาร" ? pendingForRole(requests, role) : [];
+  const committeeReviewHistory =
+    role === "คณะกรรมการบริหาร"
+      ? requests.flatMap((request) =>
+          (request.approvalHistory ?? []).filter(
+            (entry) => entry.reviewerRole === role,
+          ),
+        )
+      : [];
+  const committeeApprovedCount = committeeReviewHistory.filter(
+    (entry) => entry.decision === "อนุมัติ",
+  ).length;
+  const committeeRejectedCount = committeeReviewHistory.filter(
+    (entry) => entry.decision === "ไม่อนุมัติ",
+  ).length;
   return (
     <>
-      <section className="stats-grid">
-        <StatCard
-          label="วงเงินงบประมาณ"
-          value={`฿${money(totalBudget)}`}
-          note={`งบประมาณของ${department}`}
-          icon={<Wallet size={20} />}
-        />
-        <StatCard
-          label="ใช้/ผูกพัน"
-          value={`฿${money(committedBudget)}`}
-          note={`${totalBudget > 0 ? Math.round((committedBudget / totalBudget) * 100) : 0}% ของงบทั้งหมด`}
-          icon={<ChartNoAxesColumnIncreasing size={20} />}
-          tone="orange"
-        />
-        <StatCard
-          label="งบประมาณคงเหลือ"
-          value={`฿${money(remainingBudget)}`}
-          note="ยอดที่ยังนำไปใช้ได้"
-          icon={<CircleCheck size={20} />}
-          tone="green"
-        />
-        <StatCard
-          label="โครงการ"
-          value={String(projects.length)}
-          note="โครงการที่อยู่ในแผนก"
-          icon={<Building2 size={20} />}
-          tone="purple"
-        />
-      </section>
+      {role === "คณะกรรมการบริหาร" || role === "แอดมิน" ? (
+        <>
+          <section className="stats-grid">
+            <StatCard
+              label="วงเงินงบประมาณ"
+              value={`฿${money(committeeBudget)}`}
+              note="งบประมาณรวมทุกแผนก"
+              icon={<Wallet size={20} />}
+            />
+            <StatCard
+              label="ใช้จริง"
+              value={`฿${money(committeeActual)}`}
+              note="ยอดใช้ในหมวดและคำขอที่อนุมัติแล้ว"
+              icon={<ChartNoAxesColumnIncreasing size={20} />}
+              tone="green"
+            />
+            <StatCard
+              label="สำรอง"
+              value={`฿${money(committeeReserved)}`}
+              note="คำขอที่ยังอยู่ระหว่างดำเนินการ"
+              icon={<Clock3 size={20} />}
+              tone="orange"
+            />
+            <StatCard
+              label="งบประมาณคงเหลือ"
+              value={
+                committeeRemaining < 0
+                  ? `เกิน ฿${money(Math.abs(committeeRemaining))}`
+                  : `฿${money(committeeRemaining)}`
+              }
+              note={
+                committeeRemaining < 0
+                  ? "ยอดใช้จริงและสำรองเกินวงเงิน"
+                  : "หลังหักยอดใช้จริงและสำรอง"
+              }
+              icon={<CircleCheck size={20} />}
+              tone="purple"
+            />
+          </section>
+          <section className="panel overview-project-panel">
+            <div className="panel-heading">
+              <div>
+                <h2>งบประมาณรายโครงการ</h2>
+                <p>ติดตามวงเงิน ใช้จริง สำรอง และยอดคงเหลือของแต่ละโครงการ</p>
+              </div>
+              <span className="count-badge">{projects.length} โครงการ</span>
+            </div>
+            {committeeProjectSummaries.length ? (
+              <div className="overview-project-grid">
+                {committeeProjectSummaries.map((summary, index) => {
+                  const progress = Number.isFinite(summary.utilization)
+                    ? Math.max(0, summary.utilization)
+                    : 100;
+                  return (
+                    <article
+                      className={`overview-project-card ${summary.utilization > 100 ? "is-over-budget" : ""}`}
+                      key={summary.project.id}
+                    >
+                      <div className="overview-project-heading">
+                        <div>
+                          <span className="overview-project-index">
+                            โครงการ {String(index + 1).padStart(2, "0")}
+                          </span>
+                          <h3>{summary.project.name}</h3>
+                        </div>
+                        <strong>
+                          {Number.isFinite(summary.utilization)
+                            ? `${summary.utilization}%`
+                            : "เกินวงเงิน"}
+                        </strong>
+                      </div>
+                      <div
+                        className="overview-project-progress"
+                        role="progressbar"
+                        aria-label={`การใช้งบโครงการ ${summary.project.name}`}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={Math.min(100, progress)}
+                        aria-valuetext={
+                          Number.isFinite(summary.utilization)
+                            ? `${summary.utilization}% ใช้จริงและสำรอง`
+                            : "เกินวงเงิน"
+                        }
+                      >
+                        <span style={{ width: `${Math.min(100, progress)}%` }} />
+                      </div>
+                      <div className="overview-project-metrics">
+                        <div>
+                          <span>วงเงิน</span>
+                          <strong>฿{money(summary.budget)}</strong>
+                        </div>
+                        <div>
+                          <span>ใช้จริง</span>
+                          <strong>฿{money(summary.actual)}</strong>
+                        </div>
+                        <div>
+                          <span>สำรอง</span>
+                          <strong>฿{money(summary.reserved)}</strong>
+                        </div>
+                        <div>
+                          <span>คงเหลือ</span>
+                          <strong
+                            className={
+                              summary.remaining < 0 ? "is-over-budget" : ""
+                            }
+                          >
+                            {summary.remaining < 0
+                              ? `เกิน ฿${money(Math.abs(summary.remaining))}`
+                              : `฿${money(summary.remaining)}`}
+                          </strong>
+                        </div>
+                      </div>
+                      <p className="overview-project-category-note">
+                        {summary.project.categories.length} หมวดค่าใช้จ่าย
+                      </p>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
+              <EmptyState text="ยังไม่มีโครงการในแผนกนี้" />
+            )}
+          </section>
+        </>
+      ) : (
+        <section className="stats-grid">
+          <StatCard
+            label="วงเงินงบประมาณ"
+            value={`฿${money(totalBudget)}`}
+            note={
+              hasPersonalBudget
+                ? `วงเงินส่วนบุคคลของ${requesterUsername}`
+                : `งบประมาณของ${department}`
+            }
+            icon={<Wallet size={20} />}
+          />
+          <StatCard
+            label="ใช้/ผูกพัน"
+            value={`฿${money(committedBudget)}`}
+            note={`${totalBudget > 0 ? Math.round((committedBudget / totalBudget) * 100) : 0}% ของงบทั้งหมด`}
+            icon={<ChartNoAxesColumnIncreasing size={20} />}
+            tone="orange"
+          />
+          <StatCard
+            label="งบประมาณคงเหลือ"
+            value={`฿${money(remainingBudget)}`}
+            note="ยอดที่ยังนำไปใช้ได้"
+            icon={<CircleCheck size={20} />}
+            tone="green"
+          />
+          <StatCard
+            label="โครงการ"
+            value={String(projects.length)}
+            note="โครงการที่อยู่ในแผนก"
+            icon={<Building2 size={20} />}
+            tone="purple"
+          />
+        </section>
+      )}
       <section className="overview-grid second-row">
+        {role === "คณะกรรมการบริหาร" ? (
+          <>
+            <article className="panel requests-panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>คำขอที่รอคณะกรรมการพิจารณา</h2>
+                  <p>รายการที่อยู่ในขั้นตอนการพิจารณาของคณะกรรมการ</p>
+                </div>
+                <button
+                  className="text-link"
+                  onClick={() => onNavigate("approvals")}
+                >
+                  ดูทั้งหมด <ChevronRight size={15} />
+                </button>
+              </div>
+              <RequestTable
+                requests={committeePendingRequests.slice(0, 4)}
+                onOpen={onOpen}
+                compact
+              />
+            </article>
+
+            <article className="panel pending-panel my-status-panel">
+              <div className="panel-heading">
+                <div>
+                  <h2>สรุปผลการพิจารณาของคณะกรรมการ</h2>
+                  <p>ผลการพิจารณาที่บันทึกไว้ในระบบ</p>
+                </div>
+                <span className="count-badge">
+                  {committeeReviewHistory.length} รายการ
+                </span>
+              </div>
+              <div className="my-status-list">
+                <div>
+                  <span className="status-pill is-pending">
+                    <Clock3 size={14} />
+                    รอพิจารณา
+                  </span>
+                  <strong>{committeePendingRequests.length} รายการ</strong>
+                </div>
+                <div>
+                  <StatusPill status="อนุมัติแล้ว" />
+                  <strong>{committeeApprovedCount} รายการ</strong>
+                </div>
+                <div>
+                  <StatusPill status="ไม่อนุมัติ" />
+                  <strong>{committeeRejectedCount} รายการ</strong>
+                </div>
+              </div>
+            </article>
+          </>
+        ) : (
+          <>
         <article className="panel requests-panel">
           <div className="panel-heading">
             <div>
@@ -3670,6 +4893,7 @@ function Overview({
                   ["กำลังดำเนินการ", inProgressCount],
                   ["อนุมัติแล้ว", approvedCount],
                   ["ไม่อนุมัติ", rejectedCount],
+                  ["ยกเลิกแล้ว", cancelledCount],
                 ] as const
               ).map(([status, count]) => (
                 <div key={status}>
@@ -3682,6 +4906,8 @@ function Overview({
             <EmptyState text="ยังไม่มีคำขอของคุณ" />
           )}
         </article>
+          </>
+        )}
       </section>
     </>
   );
@@ -3694,6 +4920,7 @@ function CreateRequest({
   requests,
   approvalLimits,
   requesterRole,
+  requesterUsername,
   roleBudgetLimit,
   dateBounds,
   setForm,
@@ -3707,6 +4934,7 @@ function CreateRequest({
   requests: BudgetRequest[];
   approvalLimits: ApprovalLimits;
   requesterRole: UserRole;
+  requesterUsername: string;
   roleBudgetLimit: number;
   dateBounds: { today: string; yesterday: string };
   setForm: (form: RequestForm) => void;
@@ -3748,12 +4976,14 @@ function CreateRequest({
     .filter(
       (request) =>
         request.requesterRole === requesterRole &&
-        request.status !== "ไม่อนุมัติ",
+        request.requesterUsername === requesterUsername &&
+        request.status !== "ไม่อนุมัติ" &&
+        request.status !== "ยกเลิกแล้ว",
     )
     .reduce((total, request) => total + request.amount, 0);
   const roleBudgetRemaining = Math.max(
     0,
-    roleBudgetLimit - roleBudgetUsed,
+    getRoleBudgetUsageLimit(roleBudgetLimit) - roleBudgetUsed,
   );
   const otherCategoryRemaining = departmentBudget.remaining;
   const approvalPath =
@@ -3897,6 +5127,155 @@ function CreateRequest({
             </fieldset>
             <label className="field">
               <span>
+                ช่องทางจ่าย <i>*</i>
+              </span>
+              <select
+                required
+                value={form.paymentMethod}
+                onChange={(event) => {
+                  const method = paymentMethods.find(
+                    (item) => item === event.target.value,
+                  );
+                  if (method) setForm({ ...form, paymentMethod: method });
+                }}
+              >
+                {paymentMethods.map((method) => (
+                  <option key={method} value={method}>
+                    {method}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {form.paymentMethod === "เงินโอน" && (
+              <>
+                {form.reimbursementType === "เบิกย้อนหลัง" && (
+                  <label className="field">
+                    <span>
+                      เลขอ้างอิงธุรกรรม <i>*</i>
+                    </span>
+                    <input
+                      required
+                      value={form.transactionReference}
+                      onChange={(event) =>
+                        update("transactionReference", event.target.value)
+                      }
+                      placeholder="ระบุเลขอ้างอิง"
+                    />
+                  </label>
+                )}
+                <label className="field full-field">
+                  <span>
+                    ธนาคาร/บัญชีผู้รับ <i>*</i>
+                  </span>
+                  <input
+                    required
+                    value={form.recipientBankAccount}
+                    onChange={(event) =>
+                      update("recipientBankAccount", event.target.value)
+                    }
+                    placeholder="ระบุธนาคารและบัญชีผู้รับ"
+                  />
+                </label>
+              </>
+            )}
+            {form.paymentMethod === "เงินสด" && (
+              <>
+                <label className="field">
+                  <span>
+                    ชื่อผู้รับเงิน <i>*</i>
+                  </span>
+                  <input
+                    required
+                    value={form.cashRecipientName}
+                    onChange={(event) =>
+                      update("cashRecipientName", event.target.value)
+                    }
+                    placeholder="ชื่อ-นามสกุลผู้รับเงิน"
+                  />
+                </label>
+                {form.reimbursementType === "เบิกย้อนหลัง" && (
+                  <label className="field">
+                    <span>
+                      เลขที่ใบสำคัญรับเงิน/ใบจ่าย <i>*</i>
+                    </span>
+                    <input
+                      required
+                      value={form.cashVoucherNumber}
+                      onChange={(event) =>
+                        update("cashVoucherNumber", event.target.value)
+                      }
+                      placeholder="ระบุเลขที่เอกสาร"
+                    />
+                  </label>
+                )}
+                <label className="field">
+                  <span>
+                    เลขบัตรประชาชน <i>*</i>
+                  </span>
+                  {form.cashCitizenIdLast4 && !form.cashCitizenId ? (
+                    <div className="cash-id-saved">
+                      <strong>
+                        {maskCitizenId(`000000000${form.cashCitizenIdLast4}`)}
+                      </strong>
+                      <button
+                        type="button"
+                        className="text-link"
+                        onClick={() =>
+                          setForm({ ...form, cashCitizenIdLast4: "" })
+                        }
+                      >
+                        เปลี่ยนเลขบัตร
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <input
+                        required={!form.cashCitizenIdLast4}
+                        type="password"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        maxLength={13}
+                        pattern="[0-9]{13}"
+                        value={form.cashCitizenId}
+                        onChange={(event) =>
+                          update(
+                            "cashCitizenId",
+                            event.target.value.replace(/\D/g, "").slice(0, 13),
+                          )
+                        }
+                        placeholder="กรอกเลข 13 หลัก"
+                      />
+                      {form.cashCitizenId && (
+                        <small className="date-hint">
+                          จะแสดงเป็น {maskCitizenId(form.cashCitizenId)}
+                        </small>
+                      )}
+                    </>
+                  )}
+                  <small className="date-hint">
+                    ระบบบันทึกเฉพาะเลขท้าย 4 หลัก
+                  </small>
+                </label>
+                <label className="payment-confirm full-field">
+                  <input
+                    required
+                    type="checkbox"
+                    checked={form.cashHasSignedReceipt}
+                    onChange={(event) =>
+                      setForm({
+                        ...form,
+                        cashHasSignedReceipt: event.target.checked,
+                      })
+                    }
+                  />
+                  <span>
+                    มีลายเซ็นรับเงิน <i>*</i>
+                  </span>
+                </label>
+              </>
+            )}
+            <label className="field">
+              <span>
                 จำนวนเงินที่ขอ (บาท) <i>*</i>
               </span>
               <div className="input-with-suffix">
@@ -3911,7 +5290,7 @@ function CreateRequest({
                 <span>บาท</span>
               </div>
               <small className="date-hint">
-                {`งบประมาณ${requesterRole} คงเหลือ ฿${money(roleBudgetRemaining)} · หมวดนี้คงเหลือ ฿${money(categoryRemaining)}`}
+                {`เพดานใช้จ่าย 40% ของบทบาท${requesterRole} คงเหลือ ฿${money(roleBudgetRemaining)} · หมวดนี้คงเหลือ ฿${money(categoryRemaining)}`}
               </small>
             </label>
             <label className="field">
@@ -4161,6 +5540,10 @@ function RequestList({
   statusFilter,
   setStatusFilter,
   onOpen,
+  onEditRequest,
+  onCancelRequest,
+  canEditRequest,
+  canCancelRequest,
   title,
   description,
 }: {
@@ -4168,12 +5551,20 @@ function RequestList({
   statusFilter: string;
   setStatusFilter: (value: string) => void;
   onOpen: (request: BudgetRequest) => void;
+  onEditRequest?: (request: BudgetRequest) => void;
+  onCancelRequest?: (request: BudgetRequest) => void;
+  canEditRequest?: (request: BudgetRequest) => boolean;
+  canCancelRequest?: (request: BudgetRequest) => boolean;
   title: string;
   description: string;
 }) {
   const [currentPage, setCurrentPage] = useState(1);
-  const totalPages = Math.max(1, Math.ceil(requests.length / REQUESTS_PER_PAGE));
-  const visibleRequests = requests.slice(
+  const positiveRequests = requests.filter(hasPositiveRequestAmount);
+  const totalPages = Math.max(
+    1,
+    Math.ceil(positiveRequests.length / REQUESTS_PER_PAGE),
+  );
+  const visibleRequests = positiveRequests.slice(
     (currentPage - 1) * REQUESTS_PER_PAGE,
     currentPage * REQUESTS_PER_PAGE,
   );
@@ -4198,9 +5589,13 @@ function RequestList({
         requests={visibleRequests}
         onOpen={onOpen}
         showApprovalHistory
+        onEditRequest={onEditRequest}
+        onCancelRequest={onCancelRequest}
+        canEditRequest={canEditRequest}
+        canCancelRequest={canCancelRequest}
       />
       <TableFooter
-        count={requests.length}
+        count={positiveRequests.length}
         currentPage={currentPage}
         totalPages={totalPages}
         onPageChange={setCurrentPage}
@@ -4227,9 +5622,11 @@ function ListToolbar({
           >
             <option>ทั้งหมด</option>
             <option>รออนุมัติ</option>
+            <option>ขอแก้ไข</option>
             <option>อนุมัติแล้ว</option>
             <option>ไม่อนุมัติ</option>
             <option>กำลังดำเนินการ</option>
+            <option>ยกเลิกแล้ว</option>
           </select>
           <ChevronDown size={14} />
         </label>
@@ -4243,12 +5640,21 @@ function RequestTable({
   onOpen,
   compact = false,
   showApprovalHistory = false,
+  onEditRequest,
+  onCancelRequest,
+  canEditRequest,
+  canCancelRequest,
 }: {
   requests: BudgetRequest[];
   onOpen: (request: BudgetRequest) => void;
   compact?: boolean;
   showApprovalHistory?: boolean;
+  onEditRequest?: (request: BudgetRequest) => void;
+  onCancelRequest?: (request: BudgetRequest) => void;
+  canEditRequest?: (request: BudgetRequest) => boolean;
+  canCancelRequest?: (request: BudgetRequest) => boolean;
 }) {
+  const showRequestActions = Boolean(onEditRequest || onCancelRequest);
   if (!requests.length) return <EmptyState text="ไม่พบรายการคำขอ" />;
   return (
     <div className={`table-scroll ${compact ? "compact-table" : ""}`}>
@@ -4262,7 +5668,11 @@ function RequestTable({
             <th>วันที่ส่ง</th>
             <th>สถานะ</th>
             <th>
-              <span className="sr-only">รายละเอียด</span>
+              {showRequestActions ? (
+                "ดำเนินการ"
+              ) : (
+                <span className="sr-only">รายละเอียด</span>
+              )}
             </th>
           </tr>
         </thead>
@@ -4280,6 +5690,12 @@ function RequestTable({
                   {request.title}
                 </button>
                 <small className="table-subtext">{request.category}</small>
+                <small
+                  className="payment-summary"
+                  title={getPaymentSummary(request)}
+                >
+                  {getPaymentSummary(request)}
+                </small>
               </td>
               <td>{request.department}</td>
               <td className="amount-cell">฿{money(request.amount)}</td>
@@ -4299,13 +5715,46 @@ function RequestTable({
                 ) : null}
               </td>
               <td>
-                <button
-                  className="row-action"
-                  aria-label={`ดูรายละเอียด ${request.id}`}
-                  onClick={() => onOpen(request)}
-                >
-                  <Eye size={16} />
-                </button>
+                {showRequestActions ? (
+                  <div className="request-row-actions">
+                    <button
+                      className="request-row-button"
+                      aria-label={`ดูรายละเอียด ${request.id}`}
+                      onClick={() => onOpen(request)}
+                    >
+                      <Eye size={14} />
+                      ดู
+                    </button>
+                    {onEditRequest && canEditRequest?.(request) && (
+                      <button
+                        className="request-row-button is-edit"
+                        aria-label={`แก้ไขคำขอ ${request.id}`}
+                        onClick={() => onEditRequest(request)}
+                      >
+                        <Pencil size={14} />
+                        แก้ไข
+                      </button>
+                    )}
+                    {onCancelRequest && canCancelRequest?.(request) && (
+                      <button
+                        className="request-row-button is-cancel"
+                        aria-label={`ยกเลิกคำขอ ${request.id}`}
+                        onClick={() => onCancelRequest(request)}
+                      >
+                        <X size={14} />
+                        ยกเลิก
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <button
+                    className="row-action"
+                    aria-label={`ดูรายละเอียด ${request.id}`}
+                    onClick={() => onOpen(request)}
+                  >
+                    <Eye size={16} />
+                  </button>
+                )}
               </td>
             </tr>
           ))}
@@ -4380,6 +5829,22 @@ function ApprovalQueue({
   onReview: (request: BudgetRequest) => void;
 }) {
   const pending = pendingForRole(requests, role);
+  const committeeRoutedRequests =
+    role === "คณะกรรมการบริหาร"
+      ? requests
+          .filter(
+            (request) =>
+              request.approvalStage === "คณะกรรมการบริหาร" ||
+              request.approvalHistory?.some(
+                (entry) => entry.reviewerRole === "คณะกรรมการบริหาร",
+              ),
+          )
+          .sort((left, right) =>
+            right.id.localeCompare(left.id, undefined, { numeric: true }),
+          )
+      : [];
+  const displayedRequests =
+    role === "คณะกรรมการบริหาร" ? committeeRoutedRequests : pending;
   const stageDescription =
     role === "หัวหน้าแผนก"
       ? "คำขอจากแผนกของคุณ"
@@ -4407,11 +5872,15 @@ function ApprovalQueue({
       <section className="panel data-panel">
         <div className="panel-heading table-panel-heading">
           <div>
-            <h2>รายการคำขอที่รอพิจารณา</h2>
+            <h2>
+              {role === "คณะกรรมการบริหาร"
+                ? "รายการคำขอที่ถึงคณะกรรมการ"
+                : "รายการคำขอที่รอพิจารณา"}
+            </h2>
             <p>{stageDescription} · เรียงตามวันที่ส่งคำขอล่าสุด</p>
           </div>
         </div>
-        {pending.length ? (
+        {displayedRequests.length ? (
           <div className="table-scroll">
             <table className="request-table approval-table">
               <thead>
@@ -4422,11 +5891,16 @@ function ApprovalQueue({
                   <th>จำนวนเงิน</th>
                   <th>วันที่ส่ง</th>
                   <th>สถานะ</th>
-                  <th>ดำเนินการ</th>
+                  {role !== "แอดมิน" && <th>ดำเนินการ</th>}
                 </tr>
               </thead>
               <tbody>
-                {pending.map((request) => (
+                {displayedRequests.map((request) => {
+                  const canReview =
+                    pending.some((item) => item.id === request.id) &&
+                    request.status === "รออนุมัติ" &&
+                    request.approvalStage === role;
+                  return (
                   <tr key={request.id}>
                     <td>
                       <span className="request-id">#{request.id}</span>
@@ -4441,6 +5915,12 @@ function ApprovalQueue({
                       <small className="table-subtext">
                         {request.category}
                       </small>
+                      <small
+                        className="payment-summary"
+                        title={getPaymentSummary(request)}
+                      >
+                        {getPaymentSummary(request)}
+                      </small>
                     </td>
                     <td>{request.department}</td>
                     <td className="amount-cell">฿{money(request.amount)}</td>
@@ -4453,21 +5933,32 @@ function ApprovalQueue({
                         </small>
                       )}
                     </td>
-                    <td>
-                      <button
-                        className="button button-primary button-small"
-                        onClick={() => onReview(request)}
-                      >
-                        พิจารณา
-                      </button>
-                    </td>
+                    {role !== "แอดมิน" && (
+                      <td>
+                        {canReview && (
+                          <button
+                            className="button button-primary button-small"
+                            onClick={() => onReview(request)}
+                          >
+                            พิจารณา
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
         ) : (
-          <EmptyState text="ไม่มีคำขอที่รอพิจารณา" />
+          <EmptyState
+            text={
+              role === "คณะกรรมการบริหาร"
+                ? "ยังไม่มีคำขอที่ถึงคณะกรรมการ"
+                : "ไม่มีคำขอที่รอพิจารณา"
+            }
+          />
         )}
       </section>
     </>
@@ -5849,22 +7340,24 @@ function Budgets({
 
 function HistoryPage({
   requests,
-  auditEvents,
   statusFilter,
   setStatusFilter,
   onOpen,
   onExport,
 }: {
   requests: BudgetRequest[];
-  auditEvents: UserAuditEvent[];
   statusFilter: string;
   setStatusFilter: (value: string) => void;
   onOpen: (request: BudgetRequest) => void;
   onExport: () => void;
 }) {
   const [currentPage, setCurrentPage] = useState(1);
-  const totalPages = Math.max(1, Math.ceil(requests.length / REQUESTS_PER_PAGE));
-  const visibleRequests = requests.slice(
+  const positiveRequests = requests.filter(hasPositiveRequestAmount);
+  const totalPages = Math.max(
+    1,
+    Math.ceil(positiveRequests.length / REQUESTS_PER_PAGE),
+  );
+  const visibleRequests = positiveRequests.slice(
     (currentPage - 1) * REQUESTS_PER_PAGE,
     currentPage * REQUESTS_PER_PAGE,
   );
@@ -5912,38 +7405,11 @@ function HistoryPage({
           showApprovalHistory
         />
         <TableFooter
-          count={requests.length}
+          count={positiveRequests.length}
           currentPage={currentPage}
           totalPages={totalPages}
           onPageChange={setCurrentPage}
         />
-      </section>
-      <section className="panel data-panel account-audit-panel">
-        <div className="panel-heading table-panel-heading">
-          <div>
-            <h2>ประวัติกิจกรรมบัญชีผู้ใช้</h2>
-            <p>รายการเพิ่ม แก้ไข ระงับ และจัดการบัญชีในระบบ</p>
-          </div>
-          <span className="count-badge">{auditEvents.length} รายการ</span>
-        </div>
-        {auditEvents.length ? (
-          <div className="account-audit-list">
-            {auditEvents.map((event) => (
-              <article className="account-audit-row" key={event.id}>
-                <span className="account-audit-icon">
-                  <Clock3 size={15} />
-                </span>
-                <div>
-                  <strong>{event.action}</strong>
-                  <small>ดำเนินการโดย {event.actor}</small>
-                </div>
-                <time>{event.occurredAt}</time>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <p className="account-audit-empty">ยังไม่มีประวัติกิจกรรมบัญชีผู้ใช้</p>
-        )}
       </section>
     </>
   );
@@ -6228,19 +7694,19 @@ function SettingsPage({
           </label>
           <div className="approval-threshold-summary">
             <span>
-              ≤ ฿{money(draftLimits.tier1Max)}: บัญชีตรวจสอบและการเงินทำจ่าย
+              &lt; ฿{money(draftLimits.tier1Max)}: ฝ่ายการเงินตรวจสอบและทำจ่าย
             </span>
             <span>
-              ฿{money(draftLimits.tier1Max + 1)}–฿{money(draftLimits.tier2Max)}:
-              หัวหน้าแผนก → บัญชี/การเงิน
+              ฿{money(draftLimits.tier1Max)}–฿{money(draftLimits.tier2Max)}:
+              หัวหน้าแผนก → ฝ่ายการเงินตรวจสอบและทำจ่าย
             </span>
             <span>
               ฿{money(draftLimits.tier2Max + 1)}–฿{money(draftLimits.tier3Max)}:
-              หัวหน้าแผนก → ผอ.ฝ่าย → บัญชี/การเงิน
+              หัวหน้าแผนก → ผอ.ฝ่าย → ฝ่ายการเงินตรวจสอบและทำจ่าย
             </span>
             <span>
               &gt; ฿{money(draftLimits.tier3Max)}: หัวหน้าแผนก → ผอ.ฝ่าย →
-              กรรมการผู้จัดการ → บัญชี/การเงิน
+              กรรมการผู้จัดการ → ฝ่ายการเงินตรวจสอบและทำจ่าย
             </span>
           </div>
           {error && (
@@ -7029,6 +8495,9 @@ function RequestDetails({
   isReadOnly,
   onApprove,
   onReject,
+  onRequestRevision,
+  onEditRequest,
+  canEditRequest,
   canDecide: allowDecision,
 }: {
   request: BudgetRequest;
@@ -7039,6 +8508,9 @@ function RequestDetails({
   isReadOnly: boolean;
   onApprove: () => void;
   onReject: () => void;
+  onRequestRevision: () => void;
+  onEditRequest: () => void;
+  canEditRequest: boolean;
   canDecide: boolean;
 }) {
   const approvalStages =
@@ -7114,6 +8586,63 @@ function RequestDetails({
               label="ประเภทการเบิก"
               value={request.reimbursementType ?? "ไม่ได้ระบุ"}
             />
+            {request.paymentDetails?.method === "เงินโอน" && (
+              <>
+                <DetailField label="ช่องทางจ่าย" value="เงินโอน" />
+                {request.reimbursementType === "เบิกย้อนหลัง" && (
+                  <DetailField
+                    label="เลขอ้างอิงธุรกรรม"
+                    value={
+                      request.paymentDetails.transactionReference ??
+                      "ไม่ได้ระบุ"
+                    }
+                  />
+                )}
+                <DetailField
+                  label="ธนาคาร/บัญชีผู้รับ"
+                  value={
+                    request.paymentDetails.recipientBankAccount ?? "ไม่ได้ระบุ"
+                  }
+                />
+              </>
+            )}
+            {request.paymentDetails?.method === "เงินสด" && (
+              <>
+                <DetailField label="ช่องทางจ่าย" value="เงินสด" />
+                <DetailField
+                  label="ชื่อผู้รับเงิน"
+                  value={request.paymentDetails.recipientName ?? "ไม่ได้ระบุ"}
+                />
+                {request.reimbursementType === "เบิกย้อนหลัง" && (
+                  <DetailField
+                    label="เลขที่ใบสำคัญรับเงิน/ใบจ่าย"
+                    value={
+                      request.paymentDetails.voucherNumber ?? "ไม่ได้ระบุ"
+                    }
+                  />
+                )}
+                <DetailField
+                  label="เลขบัตรประชาชน"
+                  value={
+                    request.paymentDetails.citizenIdLast4
+                      ? maskCitizenId(
+                          `000000000${request.paymentDetails.citizenIdLast4}`,
+                        )
+                      : "ไม่ได้ระบุ"
+                  }
+                />
+                <DetailField
+                  label="มีลายเซ็นรับเงิน"
+                  value={
+                    request.paymentDetails.hasSignedReceipt === undefined
+                      ? "ไม่ได้ระบุ"
+                      : request.paymentDetails.hasSignedReceipt
+                        ? "มี"
+                        : "ไม่มี"
+                  }
+                />
+              </>
+            )}
             <DetailField
               label="ความเร่งด่วน"
               value={request.urgency ?? "ปกติ"}
@@ -7182,13 +8711,33 @@ function RequestDetails({
                   type="button"
                   className="row-action"
                   aria-label={`ดาวน์โหลด ${attachment.name}`}
+                  disabled={
+                    !attachment.dataUrl &&
+                    !(
+                      typeof Blob !== "undefined" &&
+                      attachment.file instanceof Blob
+                    )
+                  }
                   onClick={() => {
-                    const url = URL.createObjectURL(attachment.file);
+                    const file =
+                      typeof Blob !== "undefined" &&
+                      attachment.file instanceof Blob
+                        ? attachment.file
+                        : undefined;
+                    const url =
+                      attachment.dataUrl ??
+                      (file ? URL.createObjectURL(file) : undefined);
+                    if (!url) return;
                     const link = document.createElement("a");
                     link.href = url;
                     link.download = attachment.name;
                     link.click();
-                    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    if (!attachment.dataUrl && file) {
+                      window.setTimeout(
+                        () => URL.revokeObjectURL(url),
+                        1000,
+                      );
+                    }
                   }}
                 >
                   <Download size={16} />
@@ -7243,11 +8792,15 @@ function RequestDetails({
                     <small>
                       {isDone
                         ? "ผ่านการพิจารณาแล้ว"
+                        : request.status === "ยกเลิกแล้ว"
+                          ? "ไม่ได้ดำเนินการเนื่องจากยกเลิกคำขอ"
                         : isCurrent && request.status === "ไม่อนุมัติ"
                           ? "ไม่อนุมัติในขั้นตอนนี้"
-                          : isCurrent
-                            ? "รอการพิจารณาในขั้นตอนนี้"
-                            : "รอการพิจารณาในขั้นก่อนหน้า"}
+                          : isCurrent && request.status === "ขอแก้ไข"
+                            ? "ส่งกลับให้ผู้ขอแก้ไข"
+                            : isCurrent
+                              ? "รอการพิจารณาในขั้นตอนนี้"
+                              : "รอการพิจารณาในขั้นก่อนหน้า"}
                     </small>
                   </div>
                 </div>
@@ -7261,6 +8814,8 @@ function RequestDetails({
                 <span className="timeline-mark">
                   {entry.decision === "อนุมัติ" ? (
                     <Check size={13} />
+                  ) : entry.decision === "แก้ไข" ? (
+                    <Pencil size={13} />
                   ) : (
                     <X size={13} />
                   )}
@@ -7277,6 +8832,17 @@ function RequestDetails({
                 </div>
               </div>
             ))}
+            {request.status === "ยกเลิกแล้ว" && (
+              <div className="timeline-entry cancelled">
+                <span className="timeline-mark">
+                  <X size={13} />
+                </span>
+                <div>
+                  <strong>ยกเลิกคำขอแล้ว</strong>
+                  <small>คำขอถูกยกเลิกโดยผู้ขอและเก็บไว้ในประวัติ</small>
+                </div>
+              </div>
+            )}
             {request.status === "ไม่อนุมัติ" && !request.approvalStage && (
               <div className="timeline-entry current">
                 <span className="timeline-mark">
@@ -7308,6 +8874,19 @@ function RequestDetails({
           <strong>฿{money(request.amount)}</strong>
           <small>โครงการ {request.projectName ?? "ไม่ได้ระบุ"}</small>
           <small>หมวด {request.category}</small>
+          {(request.status === "รออนุมัติ" ||
+            request.status === "ขอแก้ไข") &&
+            canEditRequest && (
+            <div className="decision-actions">
+              <button
+                className="button button-primary full-width"
+                onClick={onEditRequest}
+              >
+                <Pencil size={16} />
+                แก้ไขคำขอและส่งใหม่
+              </button>
+            </div>
+          )}
           {request.status === "รออนุมัติ" && allowDecision && (
             <div className="decision-actions">
               <button
@@ -7316,6 +8895,13 @@ function RequestDetails({
               >
                 <Check size={16} />
                 อนุมัติคำขอ
+              </button>
+              <button
+                className="button button-outline full-width"
+                onClick={onRequestRevision}
+              >
+                <Pencil size={16} />
+                ขอให้แก้ไข
               </button>
               <button
                 className="button button-danger full-width"
@@ -7346,8 +8932,9 @@ function RequestDetails({
                 request.status === "อนุมัติแล้ว" ||
                 (currentStageIndex >= 0 &&
                   index <= currentStageIndex &&
-                  (request.status === "รออนุมัติ" ||
-                  request.status === "ไม่อนุมัติ"
+                (request.status === "รออนุมัติ" ||
+                  request.status === "ไม่อนุมัติ" ||
+                  request.status === "ขอแก้ไข"
                     ? index < currentStageIndex
                     : true))
               }
@@ -7400,7 +8987,7 @@ function Modal({
   onClose,
   onConfirm,
 }: {
-  type: "approve" | "reject";
+  type: "approve" | "reject" | "revise";
   request: BudgetRequest;
   note: string;
   setNote: (value: string) => void;
@@ -7408,6 +8995,7 @@ function Modal({
   onConfirm: () => void;
 }) {
   const isApprove = type === "approve";
+  const isRevision = type === "revise";
   return (
     <div
       className="modal-backdrop"
@@ -7424,15 +9012,25 @@ function Modal({
         <button className="modal-close" aria-label="ปิด" onClick={onClose}>
           <X size={18} />
         </button>
-        <span className={`modal-icon ${isApprove ? "green" : "red"}`}>
-          {isApprove ? <CircleCheck size={24} /> : <CircleAlert size={24} />}
+        <span
+          className={`modal-icon ${isApprove ? "green" : isRevision ? "orange" : "red"}`}
+        >
+          {isApprove ? (
+            <CircleCheck size={24} />
+          ) : isRevision ? (
+            <Pencil size={24} />
+          ) : (
+            <CircleAlert size={24} />
+          )}
         </span>
         <h2 id="modal-title">
           {isApprove
             ? request.approvalStage === "ฝ่ายการเงิน"
               ? "ยืนยันการอนุมัติขั้นฝ่ายการเงิน"
               : "ยืนยันการอนุมัติคำขอ"
-            : "ไม่อนุมัติคำขอ"}
+            : isRevision
+              ? "ส่งคำขอกลับเพื่อแก้ไข"
+              : "ไม่อนุมัติคำขอ"}
         </h2>
         <p className="modal-description">{`คำขอ #${request.id} · ${request.title}`}</p>
         <div className="modal-request-summary">
@@ -7440,7 +9038,13 @@ function Modal({
           <strong>฿{money(request.amount)}</strong>
         </div>
         <label className="field modal-field">
-          <span>{isApprove ? "หมายเหตุ (ถ้ามี)" : "เหตุผลที่ไม่อนุมัติ"}</span>
+          <span>
+            {isApprove
+              ? "หมายเหตุ (ถ้ามี)"
+              : isRevision
+                ? "รายละเอียดที่ต้องแก้ไข"
+                : "เหตุผลที่ไม่อนุมัติ"}
+          </span>
           <textarea
             rows={3}
             value={note}
@@ -7448,7 +9052,9 @@ function Modal({
             placeholder={
               isApprove
                 ? "เพิ่มหมายเหตุสำหรับคำขอนี้"
-                : "ระบุเหตุผลเพื่อแจ้งให้ผู้ขอทราบ"
+                : isRevision
+                  ? "ระบุรายละเอียดที่ต้องการให้ผู้ขอแก้ไข"
+                  : "ระบุเหตุผลเพื่อแจ้งให้ผู้ขอทราบ"
             }
           />
         </label>
@@ -7457,14 +9063,16 @@ function Modal({
             ยกเลิก
           </button>
           <button
-            className={`button ${isApprove ? "button-primary" : "button-danger"}`}
+            className={`button ${isApprove ? "button-primary" : isRevision ? "button-outline" : "button-danger"}`}
             onClick={onConfirm}
           >
             {isApprove
               ? request.approvalStage === "ฝ่ายการเงิน"
                 ? "ยืนยันการจ่าย"
                 : "ยืนยันอนุมัติ"
-              : "ยืนยันไม่อนุมัติ"}
+              : isRevision
+                ? "ส่งกลับเพื่อแก้ไข"
+                : "ยืนยันไม่อนุมัติ"}
           </button>
         </div>
       </section>
